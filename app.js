@@ -67,7 +67,7 @@ function resizeImage(file, max = 2048) {
     const img = new Image();
     img.onload = () => {
       const scale = Math.min(1, max / Math.max(img.width, img.height));
-      if (scale === 1 && file.size < 2.5e6 && file.type === "image/jpeg") return resolve(file);
+      if (scale === 1 && file.size < 4e6 && (file.type === "image/jpeg" || file.type === "image/png")) return resolve(file);
       const c = document.createElement("canvas");
       c.width = Math.round(img.width * scale);
       c.height = Math.round(img.height * scale);
@@ -80,6 +80,13 @@ function resizeImage(file, max = 2048) {
     img.onerror = () => resolve(file);
     img.src = URL.createObjectURL(file);
   });
+}
+
+async function uploadBlob(blob) {
+  const ext = blob.type === "image/png" ? "png" : "jpg";
+  const path = `${phToday().slice(0, 7)}/${crypto.randomUUID()}.${ext}`;
+  check(await sb.storage.from(BUCKET).upload(path, blob, { contentType: blob.type || "image/jpeg" }));
+  return path;
 }
 
 /* ---------- auth ---------- */
@@ -217,6 +224,37 @@ async function renderPost() {
       </section>
     </div>
     <section class="card">
+      <div class="card-head"><h2>🖼️ Advisory image maker</h2><span class="muted">Fill in the form, then add the picture to your post.</span></div>
+      <div class="grid2">
+        <div class="stack">
+          <div class="row">
+            <label style="flex:2">Title<input id="a-title" value="PUBLIC ADVISORY" /></label>
+            <label style="flex:1">Date<input type="date" id="a-date" /></label>
+          </div>
+          <label>Opening line<input id="a-intro" value="Please be informed that" /></label>
+          <label>Date line<input id="a-dateline" placeholder="TOMORROW, November 26, 2026 (Thursday)," /></label>
+          <label>Headline<input id="a-head" value="THERE WILL BE NO" /></label>
+          <div class="stack" style="gap:6px"><b style="font-size:13.5px">Services (up to 3)</b>
+            ${[["doctor", "Medical Consultation (OPD)"], ["dog", "Animal Bite Treatment Center (ABTC)"], ["", ""]].map(([ic, lb], i) => `
+              <div class="svc-row"><select data-svc-icon="${i}"><option value="">— no icon —</option>
+                ${SHCAdvisory.ICON_CHOICES.map(([v, t]) => `<option value="${v}" ${v === ic ? "selected" : ""}>${t}</option>`).join("")}</select>
+                <input data-svc-label="${i}" value="${esc(lb)}" placeholder="Service name (leave empty to hide)" /></div>`).join("")}
+          </div>
+          <label>Reason<textarea id="a-reason" rows="2">This is due to the scheduled Doctors' and Nurses' Seminar.</textarea></label>
+          <label>Closing line 1<input id="a-c1" value="We apologize for any inconvenience this may cause." /></label>
+          <label>Closing line 2<input id="a-c2" value="Thank you for your understanding and cooperation." /></label>
+          <p class="muted">The email, phone, address and name at the bottom come from Settings.</p>
+        </div>
+        <div class="stack">
+          <canvas id="a-canvas" class="adv-canvas"></canvas>
+          <div class="row">
+            <button class="btn primary" id="a-add">➕ Add image to post</button>
+            <button class="btn" id="a-dl">⬇ Download PNG</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="card">
       <div class="card-head"><h2>Posts</h2>
         <select id="f-status" style="width:auto">
           <option value="">All</option><option value="scheduled">Scheduled</option><option value="draft">Drafts</option>
@@ -254,7 +292,103 @@ async function renderPost() {
 
   resetComposer();
   updatePreview();
+  setupAdvisoryMaker();
   await Promise.all([loadPostList(), loadTemplates()]);
+}
+
+/* ---------- Advisory image maker ---------- */
+function advisoryFooter() {
+  return {
+    email: settings.advisory_email ?? "",
+    phone: settings.advisory_phone ?? "",
+    address: settings.advisory_address ?? "",
+    center: settings.advisory_center || settings.page_name || "",
+    tagline: settings.advisory_tagline ?? "",
+  };
+}
+function tomorrowPH() {
+  return new Date(Date.now() + 8 * 3600e3 + 86400e3).toISOString().slice(0, 10);
+}
+function advisoryData() {
+  return {
+    title: $("#a-title").value,
+    intro: $("#a-intro").value,
+    dateLine: $("#a-dateline").value,
+    headline: $("#a-head").value,
+    services: [0, 1, 2].map((i) => ({
+      icon: $(`[data-svc-icon="${i}"]`).value,
+      label: $(`[data-svc-label="${i}"]`).value,
+    })),
+    reason: $("#a-reason").value.trim(),
+    closing1: $("#a-c1").value.trim(),
+    closing2: $("#a-c2").value.trim(),
+    ...advisoryFooter(),
+  };
+}
+function setupAdvisoryMaker() {
+  const canvas = $("#a-canvas");
+  let timer;
+  const draw = () => { clearTimeout(timer); timer = setTimeout(() => SHCAdvisory.render(canvas, advisoryData()), 150); };
+  $("#a-date").value = tomorrowPH();
+  $("#a-dateline").value = SHCAdvisory.dateLine($("#a-date").value);
+  $("#a-date").onchange = () => { $("#a-dateline").value = SHCAdvisory.dateLine($("#a-date").value); draw(); };
+  $$("#a-title, #a-intro, #a-dateline, #a-head, #a-reason, #a-c1, #a-c2, [data-svc-label], [data-svc-icon]")
+    .forEach((el) => el.addEventListener("input", draw));
+  draw();
+
+  $("#a-add").onclick = (e) => busy(e.target, async () => {
+    if (composer.existing.length + composer.files.length >= 10) throw new Error("This post already has 10 photos.");
+    const d = advisoryData();
+    await SHCAdvisory.render(canvas, d);
+    const blob = await SHCAdvisory.toBlob(canvas);
+    const file = new File([blob], "advisory.png", { type: "image/png" });
+    composer.files.push({ file, url: URL.createObjectURL(file) });
+    if (!$("#c-msg").value.trim()) $("#c-msg").value = SHCAdvisory.caption(d);
+    updatePreview();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    toast("🖼️ Image added to the post. Check the preview, then post it.");
+  });
+  $("#a-dl").onclick = (e) => busy(e.target, async () => {
+    await SHCAdvisory.render(canvas, advisoryData());
+    const a = document.createElement("a");
+    a.href = canvas.toDataURL("image/png");
+    a.download = `advisory-${$("#a-date").value || "image"}.png`;
+    a.click();
+  });
+}
+
+/** Advisory image contents for a "doctor not available" notice */
+function absenceImageData(abs, doctorName) {
+  const allDoctors = !abs.doctor_id;
+  return {
+    title: "PUBLIC ADVISORY",
+    intro: "Please be informed that",
+    dateLine: SHCAdvisory.dateLine(abs.absence_date),
+    headline: allDoctors ? "THERE WILL BE NO" : "THE FOLLOWING DOCTOR IS NOT AVAILABLE",
+    services: [{ icon: "doctor", label: allDoctors ? "Medical Consultation (OPD)" : doctorName }],
+    reason: abs.reason ? `This is due to ${abs.reason.replace(/[.\s]+$/, "")}.` : "",
+    closing1: "We apologize for any inconvenience this may cause.",
+    closing2: "Thank you for your understanding and cooperation.",
+    ...advisoryFooter(),
+  };
+}
+
+/** Posts a "doctor not available" notice, with the advisory image if wanted */
+async function postAbsence(abs, doctorName, withImage) {
+  const { text } = await api("preview_absence", { absence_id: abs.id });
+  if (!confirm("Post this to Facebook?\n\n" + text + (withImage ? "\n\n(+ advisory image)" : ""))) return false;
+  const paths = [];
+  if (withImage) {
+    const c = document.createElement("canvas");
+    await SHCAdvisory.render(c, absenceImageData(abs, doctorName));
+    paths.push(await uploadBlob(await SHCAdvisory.toBlob(c)));
+  }
+  const post = check(await sb.from("posts")
+    .insert({ kind: "absence", message: text, image_paths: paths, status: "draft" }).select().single());
+  const res = await api("publish_post", { id: post.id });
+  check(await sb.from("doctor_absences")
+    .update({ fb_post_id: res.post.fb_post_id, posted_at: new Date().toISOString() }).eq("id", abs.id));
+  return true;
 }
 
 function resetComposer() {
@@ -311,10 +445,7 @@ async function submitPost() {
   // Upload new photos
   const uploaded = [];
   for (const f of composer.files) {
-    const blob = await resizeImage(f.file);
-    const path = `${phToday().slice(0, 7)}/${crypto.randomUUID()}.jpg`;
-    check(await sb.storage.from(BUCKET).upload(path, blob, { contentType: "image/jpeg" }));
-    uploaded.push(path);
+    uploaded.push(await uploadBlob(await resizeImage(f.file)));
   }
 
   const row = {
@@ -481,7 +612,9 @@ async function renderSchedules() {
             <label style="flex:2">Reason (optional)<input id="ab-reason" placeholder="e.g. Training, Leave, Meeting" /></label>
           </div>
           <label class="check"><input type="checkbox" id="ab-post" checked /> Post the announcement to Facebook now</label>
-          <button class="btn primary" id="ab-add">Save</button>
+          <label class="check"><input type="checkbox" id="ab-img" checked /> Include the PUBLIC ADVISORY image</label>
+          <div class="row"><button class="btn primary" id="ab-add">Save</button><button class="btn" id="ab-preview">🖼️ Preview image</button></div>
+          <canvas id="ab-canvas" class="adv-canvas hidden"></canvas>
           <div class="list">
             ${absences.map((a) => `<div class="item" data-abs="${a.id}">
               <div class="item-top"><b>${fmtDay(a.absence_date)}</b> — ${esc(a.doctors?.name ?? "All doctors")}
@@ -553,13 +686,19 @@ async function renderSchedules() {
       doctor_id: $("#ab-doc").value || null, absence_date: date, reason: $("#ab-reason").value.trim(),
     }).select().single());
     if ($("#ab-post").checked) {
-      const { text } = await api("preview_absence", { absence_id: row.id });
-      if (confirm("Post this to Facebook?\n\n" + text)) {
-        await api("post_absence", { absence_id: row.id });
-        toast("✅ Announcement posted");
-      } else toast("Saved (not posted)");
+      const name = docs.find((d) => d.id === row.doctor_id)?.name ?? "";
+      if (await postAbsence(row, name, $("#ab-img").checked)) toast("✅ Announcement posted");
+      else toast("Saved (not posted)");
     } else toast("Saved");
     await renderSchedules();
+  });
+
+  $("#ab-preview").onclick = (e) => busy(e.target, async () => {
+    const docId = $("#ab-doc").value || null;
+    const abs = { doctor_id: docId, absence_date: $("#ab-date").value, reason: $("#ab-reason").value.trim() };
+    const c = $("#ab-canvas");
+    c.classList.remove("hidden");
+    await SHCAdvisory.render(c, absenceImageData(abs, docs.find((d) => d.id === docId)?.name ?? ""));
   });
 
   $$("[data-abs]").forEach((el) => {
@@ -569,9 +708,8 @@ async function renderSchedules() {
         if (!confirm("Delete this absence?")) return;
         check(await sb.from("doctor_absences").delete().eq("id", id));
       } else {
-        const { text } = await api("preview_absence", { absence_id: id });
-        if (!confirm("Post this to Facebook?\n\n" + text)) return;
-        await api("post_absence", { absence_id: id });
+        const abs = absences.find((a) => a.id === id);
+        if (!(await postAbsence(abs, abs.doctors?.name ?? "", true))) return;
         toast("✅ Announcement posted");
       }
       await renderSchedules();
@@ -642,6 +780,19 @@ async function renderSettings() {
       </section>
     </div>
     <section class="card stack">
+      <h2>Advisory image — bottom part</h2>
+      <div class="row">
+        <label style="flex:1;min-width:220px">Email<input id="s-aemail" value="${esc(s.advisory_email)}" /></label>
+        <label style="flex:1;min-width:160px">Phone<input id="s-aphone" value="${esc(s.advisory_phone)}" /></label>
+        <label style="flex:1;min-width:220px">Address<input id="s-aaddr" value="${esc(s.advisory_address)}" /></label>
+      </div>
+      <div class="row">
+        <label style="flex:1;min-width:220px">Health center name<input id="s-acenter" value="${esc(s.advisory_center)}" /></label>
+        <label style="flex:1;min-width:220px">Tagline<input id="s-atag" value="${esc(s.advisory_tagline)}" /></label>
+      </div>
+      ${s.advisory_email === undefined ? `<p class="error">Run the update SQL in Supabase first (see README "Advisory image update").</p>` : ""}
+    </section>
+    <section class="card stack">
       <h2>Post wording</h2>
       <label>Schedule post — top line<input id="s-head" value="${esc(s.schedule_header)}" /></label>
       <label>Schedule post — ending<textarea id="s-foot" rows="2">${esc(s.schedule_footer)}</textarea></label>
@@ -661,6 +812,13 @@ async function renderSettings() {
       schedule_header: $("#s-head").value,
       schedule_footer: $("#s-foot").value,
       absence_template: $("#s-abs").value,
+      ...(s.advisory_email === undefined ? {} : {
+        advisory_email: $("#s-aemail").value.trim(),
+        advisory_phone: $("#s-aphone").value.trim(),
+        advisory_address: $("#s-aaddr").value.trim(),
+        advisory_center: $("#s-acenter").value.trim(),
+        advisory_tagline: $("#s-atag").value.trim(),
+      }),
       updated_at: new Date().toISOString(),
     }).eq("id", 1));
     await loadSettings();

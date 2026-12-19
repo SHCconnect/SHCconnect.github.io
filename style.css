@@ -164,3 +164,8 @@ code { background: var(--bg); padding: 1px 5px; border-radius: 5px; font-size: 1
   .doctor-head { grid-template-columns: 1fr 1fr; }
   .slot-add { grid-template-columns: 1fr 1fr; }
 }
+
+/* Advisory image maker */
+.adv-canvas { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; display: block; }
+.svc-row { display: grid; grid-template-columns: 190px 1fr; gap: 6px; }
+@media (max-width: 900px) { .svc-row { grid-template-columns: 1fr; } }
