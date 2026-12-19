@@ -223,29 +223,61 @@ async function renderPost() {
         </div>
       </section>
     </div>
-    <section class="card">
-      <div class="card-head"><h2>🖼️ Advisory image maker</h2><span class="muted">Fill in the form, then add the picture to your post.</span></div>
+    <section class="card" id="maker">
+      <div class="card-head"><h2>🖼️ Image maker</h2><span class="muted">Makes a picture for your post in the Babak SHC style.</span></div>
       <div class="grid2">
         <div class="stack">
           <div class="row">
-            <label style="flex:2">Title<input id="a-title" value="PUBLIC ADVISORY" /></label>
-            <label style="flex:1">Date<input type="date" id="a-date" /></label>
+            <label style="flex:2;min-width:200px">Type of post<select id="a-type">
+              ${Object.entries(IMG_PRESETS).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join("")}</select></label>
+            <label style="flex:1;min-width:140px">Color<select id="a-theme">
+              ${Object.entries(SHCAdvisory.THEMES).map(([k, t]) => `<option value="${k}">${t.name}</option>`).join("")}</select></label>
           </div>
-          <label>Opening line<input id="a-intro" value="Please be informed that" /></label>
-          <label>Date line<input id="a-dateline" placeholder="TOMORROW, November 26, 2026 (Thursday)," /></label>
-          <label>Headline<input id="a-head" value="THERE WILL BE NO" /></label>
-          <div class="stack" style="gap:6px"><b style="font-size:13.5px">Services (up to 3)</b>
-            ${[["doctor", "Medical Consultation (OPD)"], ["dog", "Animal Bite Treatment Center (ABTC)"], ["", ""]].map(([ic, lb], i) => `
-              <div class="svc-row"><select data-svc-icon="${i}"><option value="">— no icon —</option>
-                ${SHCAdvisory.ICON_CHOICES.map(([v, t]) => `<option value="${v}" ${v === ic ? "selected" : ""}>${t}</option>`).join("")}</select>
-                <input data-svc-label="${i}" value="${esc(lb)}" placeholder="Service name (leave empty to hide)" /></div>`).join("")}
+          <div class="row">
+            <label style="flex:2;min-width:200px">Title<input id="a-title" /></label>
+            <label style="flex:1;min-width:140px">Top icon<select id="a-topicon">${iconOptions(false)}</select></label>
           </div>
-          <label>Reason<textarea id="a-reason" rows="2">This is due to the scheduled Doctors' and Nurses' Seminar.</textarea></label>
-          <label>Closing line 1<input id="a-c1" value="We apologize for any inconvenience this may cause." /></label>
-          <label>Closing line 2<input id="a-c2" value="Thank you for your understanding and cooperation." /></label>
+          <label>Opening line (optional)<input id="a-intro" placeholder="e.g. Please be informed that" /></label>
+
+          <div class="stack" data-lay="announcement">
+            <label>Main message (inside the colored box)<textarea id="a-main" rows="2" placeholder="e.g. FREE VACCINATION FOR INFANTS AND CHILDREN"></textarea></label>
+            <div class="stack" style="gap:6px"><b style="font-size:13.5px">Details <span class="muted">(leave empty to hide)</span></b>
+              ${[0, 1, 2, 3].map((i) => `<div class="det-row">
+                <select data-det-icon="${i}">${iconOptions(true)}</select>
+                <input data-det-label="${i}" placeholder="Label (e.g. Date)" />
+                <input data-det-value="${i}" placeholder="Details" /></div>`).join("")}
+            </div>
+            <label>More text (optional)<textarea id="a-body" rows="2"></textarea></label>
+            <div class="row"><label class="file-btn">🖼️ Add a photo (optional)<input type="file" id="a-photo" accept="image/*" /></label>
+              <button class="btn small ghost hidden" id="a-photo-x">Remove photo</button></div>
+          </div>
+
+          <div class="stack" data-lay="notice">
+            <div class="row">
+              <label style="flex:1;min-width:150px">Date<input type="date" id="a-date" /></label>
+              <label style="flex:2;min-width:220px">Date line<input id="a-dateline" /></label>
+            </div>
+            <label>Headline<input id="a-head" /></label>
+            <div class="stack" style="gap:6px"><b style="font-size:13.5px">Services (up to 3)</b>
+              ${[0, 1, 2].map((i) => `<div class="svc-row"><select data-svc-icon="${i}">${iconOptions(true)}</select>
+                <input data-svc-label="${i}" placeholder="Service name (leave empty to hide)" /></div>`).join("")}
+            </div>
+            <label>Reason<textarea id="a-reason" rows="2"></textarea></label>
+          </div>
+
+          <div class="stack" data-lay="schedule">
+            <div class="choice-row">
+              <label><input type="radio" name="a-week" value="this" checked /> This week</label>
+              <label><input type="radio" name="a-week" value="next" /> Next week</label>
+            </div>
+            <p class="muted">Uses the doctors, schedules and absences from the Doctor Schedules page.</p>
+          </div>
+
+          <label>Closing line 1<input id="a-c1" /></label>
+          <label>Closing line 2<input id="a-c2" /></label>
           <p class="muted">The email, phone, address and name at the bottom come from Settings.</p>
         </div>
-        <div class="stack">
+        <div class="stack maker-preview">
           <canvas id="a-canvas" class="adv-canvas"></canvas>
           <div class="row">
             <button class="btn primary" id="a-add">➕ Add image to post</button>
@@ -296,7 +328,63 @@ async function renderPost() {
   await Promise.all([loadPostList(), loadTemplates()]);
 }
 
-/* ---------- Advisory image maker ---------- */
+/* ---------- Image maker ---------- */
+const IMG_PRESETS = {
+  announcement: {
+    label: "📢 Announcement", layout: "announcement", theme: "blue", title: "ANNOUNCEMENT", topIcon: "megaphone",
+    intro: "Please be informed that", main: "",
+    details: [["calendar", "Date", ""], ["clock", "Time", ""], ["pin", "Venue", "Babak Super Health Center"], ["info", "", ""]],
+    body: "", c1: "Thank you for your cooperation!", c2: "",
+  },
+  advisory: {
+    label: "⚠️ Public advisory", layout: "announcement", theme: "blue", title: "PUBLIC ADVISORY", topIcon: "megaphone",
+    intro: "Please be informed that", main: "",
+    details: [["calendar", "Date", ""], ["info", "Details", ""], ["", "", ""], ["", "", ""]],
+    body: "", c1: "We apologize for any inconvenience this may cause.", c2: "Thank you for your understanding and cooperation.",
+  },
+  reminder: {
+    label: "🔔 Reminder", layout: "announcement", theme: "blue", title: "REMINDER", topIcon: "bell",
+    intro: "A friendly reminder to everyone:", main: "",
+    details: [["calendar", "Date", ""], ["clock", "Time", ""], ["clipboard", "Please bring", ""], ["", "", ""]],
+    body: "", c1: "Thank you!", c2: "",
+  },
+  immunization: {
+    label: "💉 Immunization day", layout: "announcement", theme: "blue", title: "IMMUNIZATION DAY", topIcon: "syringe",
+    intro: "Calling all parents and guardians!", main: "FREE VACCINATION FOR INFANTS AND CHILDREN",
+    details: [["calendar", "Date", ""], ["clock", "Time", "8:00 AM – 12:00 NN"], ["pin", "Venue", "Babak Super Health Center"],
+      ["clipboard", "Please bring", "Baby book / Immunization card"]],
+    body: "Protect your child. Vaccines are safe, effective and FREE.", c1: "Vaccines save lives!", c2: "",
+  },
+  event: {
+    label: "📅 Activity / event", layout: "announcement", theme: "green", title: "ACTIVITY", topIcon: "calendar",
+    intro: "You are invited to", main: "",
+    details: [["calendar", "Date", ""], ["clock", "Time", ""], ["pin", "Venue", ""], ["people", "For", ""]],
+    body: "", c1: "See you there!", c2: "",
+  },
+  closed: {
+    label: "🚫 Closed / holiday", layout: "announcement", theme: "red", title: "NOTICE OF CLOSURE", topIcon: "megaphone",
+    intro: "Please be informed that", main: "BABAK SUPER HEALTH CENTER WILL BE CLOSED",
+    details: [["calendar", "Date", ""], ["info", "Reason", ""], ["calendar", "Back to regular service", ""], ["", "", ""]],
+    body: "For emergencies, please go to the nearest hospital.",
+    c1: "We apologize for any inconvenience this may cause.", c2: "Thank you for your understanding and cooperation.",
+  },
+  notice: {
+    label: "❌ Service not available", layout: "notice", theme: "blue", title: "PUBLIC ADVISORY", topIcon: "megaphone",
+    intro: "Please be informed that", headline: "THERE WILL BE NO",
+    services: [["doctor", "Medical Consultation (OPD)"], ["dog", "Animal Bite Treatment Center (ABTC)"], ["", ""]],
+    reason: "This is due to the scheduled Doctors' and Nurses' Seminar.",
+    c1: "We apologize for any inconvenience this may cause.", c2: "Thank you for your understanding and cooperation.",
+  },
+  schedule: {
+    label: "🩺 Doctor's schedule", layout: "schedule", theme: "blue", title: "DOCTOR'S SCHEDULE", topIcon: "doctor",
+    intro: "", c1: "Schedules may change without prior notice.", c2: "Please follow our page for updates.",
+  },
+};
+
+function iconOptions(withNone) {
+  return (withNone ? `<option value="">— no icon —</option>` : "") +
+    SHCAdvisory.ICON_CHOICES.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+}
 function advisoryFooter() {
   return {
     email: settings.advisory_email ?? "",
@@ -309,50 +397,178 @@ function advisoryFooter() {
 function tomorrowPH() {
   return new Date(Date.now() + 8 * 3600e3 + 86400e3).toISOString().slice(0, 10);
 }
-function advisoryData() {
-  return {
+function addDaysStr(s, n) {
+  const d = new Date(s + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+function weekStartPH(which) {
+  const today = phToday();
+  const wd = new Date(today + "T00:00:00Z").getUTCDay();
+  const mon = addDaysStr(today, wd === 0 ? -6 : 1 - wd);
+  return which === "next" ? addDaysStr(mon, 7) : mon;
+}
+const shortDate = (s) => new Date(s + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+/** Doctor's schedule rows for the image (same rules as the text post) */
+async function scheduleImageData(which) {
+  const mon = weekStartPH(which), sun = addDaysStr(mon, 6);
+  const [docs, slots, abs] = await Promise.all([
+    sb.from("doctors").select("*").eq("active", true).order("sort").order("name"),
+    sb.from("doctor_schedules").select("*").order("start_time"),
+    sb.from("doctor_absences").select("*").gte("absence_date", mon).lte("absence_date", sun),
+  ]).then((r) => r.map(check));
+  const dm = new Map(docs.map((d) => [d.id, d]));
+  const rows = [];
+  for (let i = 0; i < 7; i++) {
+    const date = addDaysStr(mon, i);
+    const wd = new Date(date + "T00:00:00Z").getUTCDay();
+    const daySlots = slots.filter((s) => s.weekday === wd && dm.has(s.doctor_id));
+    if (!daySlots.length) continue;
+    rows.push({
+      day: DAYS[wd], date: shortDate(date),
+      items: daySlots.map((s) => {
+        const d = dm.get(s.doctor_id);
+        const off = abs.find((a) => (!a.doctor_id || a.doctor_id === s.doctor_id) && a.absence_date === date);
+        return off
+          ? { text: `${d.name} — NOT AVAILABLE${off.reason ? ` (${off.reason})` : ""}`, off: true }
+          : { text: `${d.name} — ${fmtTime(s.start_time)}–${fmtTime(s.end_time)}${d.specialty ? ` (${d.specialty})` : ""}` };
+      }),
+    });
+  }
+  const sameMonth = mon.slice(0, 7) === sun.slice(0, 7);
+  const monName = (s) => new Date(s + "T00:00:00Z").toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+  const range = sameMonth
+    ? `${monName(mon)} ${+mon.slice(8)} – ${+sun.slice(8)}, ${sun.slice(0, 4)}`
+    : `${monName(mon)} ${+mon.slice(8)} – ${monName(sun)} ${+sun.slice(8)}, ${sun.slice(0, 4)}`;
+  return { range, rows };
+}
+async function scheduleImage(which) {
+  const p = IMG_PRESETS.schedule;
+  const c = document.createElement("canvas");
+  await SHCAdvisory.render(c, {
+    layout: "schedule", theme: p.theme, title: p.title, topIcon: p.topIcon, intro: "",
+    closing1: p.c1, closing2: p.c2, ...(await scheduleImageData(which)), ...advisoryFooter(),
+  });
+  return SHCAdvisory.toBlob(c);
+}
+
+let makerPhoto = null;
+let schedCache = {};
+function makerLayout() { return IMG_PRESETS[$("#a-type").value].layout; }
+
+function applyPreset(key) {
+  const p = IMG_PRESETS[key];
+  $("#a-theme").value = p.theme;
+  $("#a-title").value = p.title;
+  $("#a-topicon").value = p.topIcon;
+  $("#a-intro").value = p.intro || "";
+  $("#a-c1").value = p.c1 || "";
+  $("#a-c2").value = p.c2 || "";
+  if (p.layout === "announcement") {
+    $("#a-main").value = p.main || "";
+    $("#a-body").value = p.body || "";
+    p.details.forEach(([ic, lb, val], i) => {
+      $(`[data-det-icon="${i}"]`).value = ic;
+      $(`[data-det-label="${i}"]`).value = lb;
+      $(`[data-det-value="${i}"]`).value = val;
+    });
+  } else if (p.layout === "notice") {
+    $("#a-date").value = tomorrowPH();
+    $("#a-dateline").value = SHCAdvisory.dateLine($("#a-date").value);
+    $("#a-head").value = p.headline;
+    $("#a-reason").value = p.reason;
+    p.services.forEach(([ic, lb], i) => {
+      $(`[data-svc-icon="${i}"]`).value = ic;
+      $(`[data-svc-label="${i}"]`).value = lb;
+    });
+  }
+  $$("[data-lay]").forEach((el) => el.classList.toggle("hidden", el.dataset.lay !== p.layout));
+}
+
+async function advisoryData() {
+  const layout = makerLayout();
+  const d = {
+    layout,
+    theme: $("#a-theme").value,
     title: $("#a-title").value,
-    intro: $("#a-intro").value,
-    dateLine: $("#a-dateline").value,
-    headline: $("#a-head").value,
-    services: [0, 1, 2].map((i) => ({
-      icon: $(`[data-svc-icon="${i}"]`).value,
-      label: $(`[data-svc-label="${i}"]`).value,
-    })),
-    reason: $("#a-reason").value.trim(),
+    topIcon: $("#a-topicon").value,
+    intro: $("#a-intro").value.trim(),
     closing1: $("#a-c1").value.trim(),
     closing2: $("#a-c2").value.trim(),
     ...advisoryFooter(),
   };
+  if (layout === "announcement") {
+    d.main = $("#a-main").value.trim();
+    d.body = $("#a-body").value.trim();
+    d.details = [0, 1, 2, 3].map((i) => ({
+      icon: $(`[data-det-icon="${i}"]`).value,
+      label: $(`[data-det-label="${i}"]`).value.trim(),
+      value: $(`[data-det-value="${i}"]`).value.trim(),
+    }));
+    d.photo = makerPhoto;
+  } else if (layout === "notice") {
+    d.dateLine = $("#a-dateline").value;
+    d.headline = $("#a-head").value;
+    d.reason = $("#a-reason").value.trim();
+    d.services = [0, 1, 2].map((i) => ({ icon: $(`[data-svc-icon="${i}"]`).value, label: $(`[data-svc-label="${i}"]`).value }));
+  } else {
+    const week = $('input[name="a-week"]:checked').value;
+    if (!schedCache[week]) schedCache[week] = await scheduleImageData(week);
+    Object.assign(d, schedCache[week]);
+  }
+  return d;
 }
+
 function setupAdvisoryMaker() {
   const canvas = $("#a-canvas");
+  schedCache = {};
   let timer;
-  const draw = () => { clearTimeout(timer); timer = setTimeout(() => SHCAdvisory.render(canvas, advisoryData()), 150); };
-  $("#a-date").value = tomorrowPH();
-  $("#a-dateline").value = SHCAdvisory.dateLine($("#a-date").value);
+  const draw = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      try { await SHCAdvisory.render(canvas, await advisoryData()); } catch (e) { toast(e.message, true); }
+    }, 150);
+  };
+  $("#a-type").onchange = () => { applyPreset($("#a-type").value); draw(); };
   $("#a-date").onchange = () => { $("#a-dateline").value = SHCAdvisory.dateLine($("#a-date").value); draw(); };
-  $$("#a-title, #a-intro, #a-dateline, #a-head, #a-reason, #a-c1, #a-c2, [data-svc-label], [data-svc-icon]")
-    .forEach((el) => el.addEventListener("input", draw));
+  $$("#maker input:not([type=file]), #maker textarea, #maker select:not(#a-type)").forEach((el) => {
+    el.addEventListener("input", draw);
+    el.addEventListener("change", draw);
+  });
+  $("#a-photo").onchange = (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const img = new Image();
+    img.onload = () => { makerPhoto = img; $("#a-photo-x").classList.remove("hidden"); draw(); };
+    img.src = URL.createObjectURL(f);
+    e.target.value = "";
+  };
+  $("#a-photo-x").onclick = () => { makerPhoto = null; $("#a-photo-x").classList.add("hidden"); draw(); };
+  applyPreset("announcement");
   draw();
 
   $("#a-add").onclick = (e) => busy(e.target, async () => {
     if (composer.existing.length + composer.files.length >= 10) throw new Error("This post already has 10 photos.");
-    const d = advisoryData();
+    const d = await advisoryData();
     await SHCAdvisory.render(canvas, d);
     const blob = await SHCAdvisory.toBlob(canvas);
-    const file = new File([blob], "advisory.png", { type: "image/png" });
+    const file = new File([blob], "announcement.png", { type: "image/png" });
     composer.files.push({ file, url: URL.createObjectURL(file) });
-    if (!$("#c-msg").value.trim()) $("#c-msg").value = SHCAdvisory.caption(d);
+    if (!$("#c-msg").value.trim()) {
+      $("#c-msg").value = d.layout === "schedule"
+        ? (await api("preview_schedule", { week: $('input[name="a-week"]:checked').value })).text
+        : SHCAdvisory.caption(d);
+    }
     updatePreview();
     window.scrollTo({ top: 0, behavior: "smooth" });
     toast("🖼️ Image added to the post. Check the preview, then post it.");
   });
   $("#a-dl").onclick = (e) => busy(e.target, async () => {
-    await SHCAdvisory.render(canvas, advisoryData());
+    await SHCAdvisory.render(canvas, await advisoryData());
     const a = document.createElement("a");
     a.href = canvas.toDataURL("image/png");
-    a.download = `advisory-${$("#a-date").value || "image"}.png`;
+    a.download = `${($("#a-title").value || "announcement").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`;
     a.click();
   });
 }
@@ -361,6 +577,9 @@ function setupAdvisoryMaker() {
 function absenceImageData(abs, doctorName) {
   const allDoctors = !abs.doctor_id;
   return {
+    layout: "notice",
+    theme: "blue",
+    topIcon: "megaphone",
     title: "PUBLIC ADVISORY",
     intro: "Please be informed that",
     dateLine: SHCAdvisory.dateLine(abs.absence_date),
@@ -632,10 +851,12 @@ async function renderSchedules() {
             <label><input type="radio" name="wk" value="next" /> Next week</label>
           </div>
           <textarea id="wk-text" rows="12" readonly placeholder="Click Preview to see the post."></textarea>
+          <label class="check"><input type="checkbox" id="wk-img" checked /> Include the schedule picture</label>
           <div class="row">
             <button class="btn" id="wk-prev">Preview</button>
             <button class="btn primary" id="wk-post">Post to Facebook</button>
           </div>
+          <canvas id="wk-canvas" class="adv-canvas hidden"></canvas>
           <p class="muted">Automatic weekly posting: <b>${settings.schedule_autopost ? `ON — every ${DAYS[settings.schedule_post_day]} at ${fmtTime(settings.schedule_post_time)}` : "OFF"}</b> (change in Settings).</p>
         </section>
       </div>
@@ -717,14 +938,31 @@ async function renderSchedules() {
   });
 
   const week = () => $('input[name="wk"]:checked').value;
+  const showSchedImage = async () => {
+    const c = $("#wk-canvas");
+    if (!$("#wk-img").checked) { c.classList.add("hidden"); return null; }
+    const blob = await scheduleImage(week());
+    const img = new Image();
+    img.src = URL.createObjectURL(blob);
+    await img.decode();
+    c.width = img.width; c.height = img.height;
+    c.getContext("2d").drawImage(img, 0, 0);
+    c.classList.remove("hidden");
+    return blob;
+  };
   $("#wk-prev").onclick = (e) => busy(e.target, async () => {
     $("#wk-text").value = (await api("preview_schedule", { week: week() })).text;
+    await showSchedImage();
   });
   $("#wk-post").onclick = (e) => busy(e.target, async () => {
     const { text } = await api("preview_schedule", { week: week() });
     $("#wk-text").value = text;
-    if (!confirm("Post this schedule to Facebook?")) return;
-    await api("post_schedule", { week: week() });
+    const blob = await showSchedImage();
+    if (!confirm("Post this schedule to Facebook?" + (blob ? " (with picture)" : ""))) return;
+    const paths = blob ? [await uploadBlob(blob)] : [];
+    const post = check(await sb.from("posts")
+      .insert({ kind: "schedule", message: text, image_paths: paths, status: "draft" }).select().single());
+    await api("publish_post", { id: post.id });
     toast("✅ Schedule posted");
   });
 }

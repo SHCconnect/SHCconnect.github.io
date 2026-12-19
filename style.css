@@ -169,3 +169,6 @@ code { background: var(--bg); padding: 1px 5px; border-radius: 5px; font-size: 1
 .adv-canvas { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; display: block; }
 .svc-row { display: grid; grid-template-columns: 190px 1fr; gap: 6px; }
 @media (max-width: 900px) { .svc-row { grid-template-columns: 1fr; } }
+.det-row { display: grid; grid-template-columns: 170px 150px 1fr; gap: 6px; }
+.maker-preview { position: sticky; top: 84px; }
+@media (max-width: 900px) { .det-row { grid-template-columns: 1fr 1fr; } .det-row input[data-det-value] { grid-column: 1 / -1; } .maker-preview { position: static; } }
