@@ -1,0 +1,676 @@
+/* =====================================================================
+   SHC Connect — admin website (Facebook Page poster)
+   ===================================================================== */
+const cfg = window.SHC_CONFIG;
+const sb = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const view = $("#view");
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const BUCKET = "post-images";
+let settings = {};
+
+/* ---------- helpers ---------- */
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function toast(msg, bad = false) {
+  const t = document.createElement("div");
+  t.className = "toast" + (bad ? " bad" : "");
+  t.textContent = msg;
+  $("#toasts").appendChild(t);
+  setTimeout(() => t.remove(), bad ? 7000 : 3500);
+}
+async function busy(btn, fn) {
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Please wait…";
+  try { return await fn(); }
+  catch (e) { toast(e.message || String(e), true); }
+  finally { btn.disabled = false; btn.textContent = label; }
+}
+async function api(action, payload = {}) {
+  const { data, error } = await sb.functions.invoke("fb-api", { body: { action, ...payload } });
+  if (error) {
+    let msg = error.message;
+    try { const b = await error.context.json(); msg = b.error || msg; } catch { /* keep msg */ }
+    throw new Error(msg);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+function check(res) {
+  if (res.error) throw new Error(res.error.message);
+  return res.data;
+}
+const imgUrl = (p) => sb.storage.from(BUCKET).getPublicUrl(p).data.publicUrl;
+const phToday = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+function fmtTime(t) {
+  const [h, m] = String(t).split(":").map(Number);
+  return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
+}
+function fmtWhen(iso) {
+  if (!iso) return "";
+  return new Date(iso).toLocaleString("en-PH", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+function fmtDay(date) {
+  return new Date(date + "T00:00:00").toLocaleDateString("en-PH", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+}
+function fbLink(id) {
+  return id ? `https://www.facebook.com/${encodeURIComponent(id)}` : "#";
+}
+
+/* Shrink big phone photos before upload (max 2048px, JPEG) */
+function resizeImage(file, max = 2048) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      if (scale === 1 && file.size < 2.5e6 && file.type === "image/jpeg") return resolve(file);
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob((b) => resolve(b || file), "image/jpeg", 0.86);
+    };
+    img.onerror = () => resolve(file);
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+/* ---------- auth ---------- */
+async function init() {
+  if (!cfg.SUPABASE_URL.startsWith("https://") || cfg.SUPABASE_URL.includes("YOUR-PROJECT")) {
+    document.body.innerHTML = `<div class="login"><div class="login-card"><h2>Setup needed</h2>
+      <p class="muted">Open <code>config.js</code> and enter your Supabase URL and anon key. See README step 6.</p></div></div>`;
+    return;
+  }
+  const { data } = await sb.auth.getSession();
+  data.session ? showApp() : showLogin();
+  sb.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT") showLogin(); });
+}
+function showLogin() {
+  $("#app").classList.add("hidden");
+  $("#login").classList.remove("hidden");
+}
+async function showApp() {
+  $("#login").classList.add("hidden");
+  $("#app").classList.remove("hidden");
+  await loadSettings();
+  go("dashboard");
+}
+$("#login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("#login-error").textContent = "";
+  const { error } = await sb.auth.signInWithPassword({ email: $("#login-email").value.trim(), password: $("#login-pass").value });
+  if (error) $("#login-error").textContent = error.message;
+  else showApp();
+});
+$("#logout").addEventListener("click", () => sb.auth.signOut());
+
+async function loadSettings() {
+  settings = check(await sb.from("settings").select("*").eq("id", 1).single());
+  $("#page-name").textContent = settings.page_name || "Babak Super Health Center";
+}
+
+/* ---------- navigation ---------- */
+const views = { dashboard: renderDashboard, post: renderPost, schedules: renderSchedules, settings: renderSettings };
+$$("#nav button").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab)));
+async function go(tab) {
+  $$("#nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  view.innerHTML = `<div class="loading">Loading…</div>`;
+  try { await views[tab](); }
+  catch (e) { view.innerHTML = `<div class="card"><p class="error">${esc(e.message)}</p></div>`; }
+  window.scrollTo(0, 0);
+}
+
+/* =====================================================================
+   DASHBOARD
+   ===================================================================== */
+async function renderDashboard() {
+  const today = phToday();
+  const wd = new Date(today + "T00:00:00").getDay();
+  const monthStart = today.slice(0, 8) + "01";
+  const [scheduled, postedMonth, failed, upcoming, docs, slots, absToday] = await Promise.all([
+    sb.from("posts").select("id", { count: "exact", head: true }).eq("status", "scheduled"),
+    sb.from("posts").select("id", { count: "exact", head: true }).eq("status", "posted").gte("posted_at", monthStart),
+    sb.from("posts").select("id", { count: "exact", head: true }).eq("status", "failed"),
+    sb.from("posts").select("*").eq("status", "scheduled").order("scheduled_at").limit(5),
+    sb.from("doctors").select("*").eq("active", true),
+    sb.from("doctor_schedules").select("*").eq("weekday", wd).order("start_time"),
+    sb.from("doctor_absences").select("*").eq("absence_date", today),
+  ]);
+  const docMap = new Map((docs.data || []).map((d) => [d.id, d]));
+  const allOff = (absToday.data || []).some((a) => !a.doctor_id);
+  const todayRows = (slots.data || []).filter((s) => docMap.has(s.doctor_id)).map((s) => {
+    const d = docMap.get(s.doctor_id);
+    const off = allOff || (absToday.data || []).some((a) => a.doctor_id === s.doctor_id);
+    return `<div class="${off ? "absent" : ""}">${off ? "❌" : "👨‍⚕️"} <b>${esc(d.name)}</b> — ${off ? "not available" : `${fmtTime(s.start_time)}–${fmtTime(s.end_time)}`}</div>`;
+  }).join("");
+
+  view.innerHTML = `
+    <div class="stats">
+      <div class="stat"><b>${scheduled.count ?? 0}</b><span>Scheduled posts</span></div>
+      <div class="stat"><b>${postedMonth.count ?? 0}</b><span>Posted this month</span></div>
+      <div class="stat ${failed.count ? "warn" : ""}"><b>${failed.count ?? 0}</b><span>Failed posts</span></div>
+      <div class="stat"><b>${settings.schedule_autopost ? "ON" : "OFF"}</b><span>Auto weekly schedule${settings.schedule_autopost ? ` · ${DAYS[settings.schedule_post_day]} ${fmtTime(settings.schedule_post_time)}` : ""}</span></div>
+    </div>
+    <div class="grid2">
+      <section class="card">
+        <div class="card-head"><h2>Doctors today · ${fmtDay(today)}</h2></div>
+        <div class="today-list">${todayRows || `<div class="empty">No doctor scheduled today.</div>`}</div>
+        <div class="row" style="margin-top:14px">
+          <button class="btn" id="d-absent">Mark doctor not available</button>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>Coming up</h2><button class="btn primary" id="d-new">+ New announcement</button></div>
+        <div class="list">${(upcoming.data || []).map(postItem).join("") || `<div class="empty">No scheduled posts.</div>`}</div>
+      </section>
+    </div>`;
+  $("#d-new").onclick = () => go("post");
+  $("#d-absent").onclick = () => go("schedules");
+  bindPostItems(renderDashboard);
+}
+
+/* =====================================================================
+   ANNOUNCEMENTS
+   ===================================================================== */
+let composer = { id: null, existing: [], files: [] };
+
+async function renderPost() {
+  const templates = check(await sb.from("post_templates").select("*").order("sort").order("title"));
+  view.innerHTML = `
+    <div class="grid2">
+      <section class="card stack">
+        <div class="card-head"><h2 id="c-title">New announcement</h2>
+          <select id="c-tpl" style="width:auto"><option value="">📋 Use a template…</option>
+            ${templates.map((t) => `<option value="${t.id}">${esc(t.title)}</option>`).join("")}</select>
+        </div>
+        <textarea id="c-msg" rows="11" placeholder="Write your announcement here…"></textarea>
+        <div class="row"><label class="file-btn">📷 Add photos<input type="file" id="c-files" accept="image/*" multiple /></label>
+          <span class="muted" id="c-count">0 characters</span></div>
+        <div class="previews" id="c-previews"></div>
+        <div class="choice-row">
+          <label><input type="radio" name="c-when" value="now" checked /> Post now</label>
+          <label><input type="radio" name="c-when" value="schedule" /> Schedule</label>
+          <label><input type="radio" name="c-when" value="draft" /> Save as draft</label>
+        </div>
+        <label id="c-at-wrap" class="hidden">Post on (Philippine time)<input type="datetime-local" id="c-at" /></label>
+        <div class="row">
+          <button class="btn primary" id="c-submit">Post to Facebook</button>
+          <button class="btn ghost" id="c-cancel">Clear</button>
+        </div>
+      </section>
+      <section class="card">
+        <h2>Preview</h2>
+        <div class="fb">
+          <div class="fb-head"><span class="logo">✚</span><div><b>${esc(settings.page_name)}</b><small id="p-when">Just now · 🌐</small></div></div>
+          <div class="fb-text" id="p-text"><span class="muted">Your text will appear here.</span></div>
+          <div class="fb-imgs" id="p-imgs"></div>
+          <div class="fb-foot"><span>👍 Like</span><span>💬 Comment</span><span>↗ Share</span></div>
+        </div>
+      </section>
+    </div>
+    <section class="card">
+      <div class="card-head"><h2>Posts</h2>
+        <select id="f-status" style="width:auto">
+          <option value="">All</option><option value="scheduled">Scheduled</option><option value="draft">Drafts</option>
+          <option value="posted">Posted</option><option value="failed">Failed</option></select>
+      </div>
+      <div class="list" id="post-list"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Templates</h2><button class="btn" id="t-add">+ New template</button></div>
+      <p class="muted">Ready-made announcements you post often. Pick one from "Use a template" above.</p>
+      <div class="list" id="tpl-list"></div>
+    </section>`;
+
+  const msg = $("#c-msg");
+  msg.oninput = updatePreview;
+  $("#c-tpl").onchange = (e) => {
+    const t = templates.find((x) => x.id === e.target.value);
+    if (t && (!msg.value.trim() || confirm("Replace the current text with this template?"))) { msg.value = t.message; updatePreview(); }
+    e.target.value = "";
+  };
+  $("#c-files").onchange = (e) => {
+    const room = 10 - composer.existing.length - composer.files.length;
+    const picked = [...e.target.files].slice(0, Math.max(0, room));
+    if (e.target.files.length > picked.length) toast("Facebook allows up to 10 photos per post.", true);
+    composer.files.push(...picked.map((f) => ({ file: f, url: URL.createObjectURL(f) })));
+    e.target.value = "";
+    updatePreview();
+  };
+  $$('input[name="c-when"]').forEach((r) => (r.onchange = updateWhen));
+  $("#c-at").onchange = updateWhen;
+  $("#c-cancel").onclick = () => { resetComposer(); updatePreview(); };
+  $("#c-submit").onclick = (e) => busy(e.target, submitPost);
+  $("#f-status").onchange = loadPostList;
+  $("#t-add").onclick = () => editTemplate(null);
+
+  resetComposer();
+  updatePreview();
+  await Promise.all([loadPostList(), loadTemplates()]);
+}
+
+function resetComposer() {
+  composer = { id: null, existing: [], files: [] };
+  $("#c-msg").value = "";
+  $("#c-title").textContent = "New announcement";
+  $('input[name="c-when"][value="now"]').checked = true;
+  $("#c-at").value = "";
+  updateWhen();
+}
+
+function updateWhen() {
+  const when = $('input[name="c-when"]:checked').value;
+  $("#c-at-wrap").classList.toggle("hidden", when !== "schedule");
+  $("#c-submit").textContent = { now: "Post to Facebook", schedule: "Schedule post", draft: "Save draft" }[when];
+  $("#p-when").textContent = when === "schedule" && $("#c-at").value ? `${fmtWhen($("#c-at").value)} · 🌐` : "Just now · 🌐";
+}
+
+function updatePreview() {
+  const text = $("#c-msg").value;
+  $("#c-count").textContent = `${text.length} characters`;
+  $("#p-text").innerHTML = text.trim() ? esc(text) : `<span class="muted">Your text will appear here.</span>`;
+  const all = [
+    ...composer.existing.map((p, i) => ({ url: imgUrl(p), kind: "e", i })),
+    ...composer.files.map((f, i) => ({ url: f.url, kind: "f", i })),
+  ];
+  $("#c-previews").innerHTML = all.map((a) =>
+    `<div class="ph"><img src="${a.url}" alt="" /><button data-kind="${a.kind}" data-i="${a.i}" title="Remove">✕</button></div>`).join("");
+  $$("#c-previews button").forEach((b) => (b.onclick = () => {
+    if (b.dataset.kind === "e") composer.existing.splice(+b.dataset.i, 1);
+    else composer.files.splice(+b.dataset.i, 1);
+    updatePreview();
+  }));
+  const n = all.length;
+  const show = all.slice(0, 4);
+  $("#p-imgs").className = "fb-imgs " + (n === 0 ? "" : n <= 4 ? "n" + n : "nmany");
+  $("#p-imgs").innerHTML = show.map((a, i) =>
+    i === 3 && n > 4 ? `<div class="more"><img src="${a.url}" alt="" /><span>+${n - 4}</span></div>` : `<img src="${a.url}" alt="" />`).join("");
+}
+
+async function submitPost() {
+  const message = $("#c-msg").value.trim();
+  const when = $('input[name="c-when"]:checked').value;
+  if (!message && !composer.existing.length && !composer.files.length) throw new Error("Write something or add a photo first.");
+  let scheduledAt = null;
+  if (when === "schedule") {
+    const v = $("#c-at").value;
+    if (!v) throw new Error("Choose the date and time to post.");
+    const d = new Date(v);
+    if (d.getTime() < Date.now() + 60e3) throw new Error("The scheduled time must be in the future.");
+    scheduledAt = d.toISOString();
+  }
+
+  // Upload new photos
+  const uploaded = [];
+  for (const f of composer.files) {
+    const blob = await resizeImage(f.file);
+    const path = `${phToday().slice(0, 7)}/${crypto.randomUUID()}.jpg`;
+    check(await sb.storage.from(BUCKET).upload(path, blob, { contentType: "image/jpeg" }));
+    uploaded.push(path);
+  }
+
+  const row = {
+    message,
+    kind: "announcement",
+    image_paths: [...composer.existing, ...uploaded],
+    status: when === "schedule" ? "scheduled" : "draft",
+    scheduled_at: scheduledAt,
+    error: null,
+  };
+  const saved = composer.id
+    ? check(await sb.from("posts").update(row).eq("id", composer.id).select().single())
+    : check(await sb.from("posts").insert(row).select().single());
+
+  if (when === "now") {
+    await api("publish_post", { id: saved.id });
+    toast("✅ Posted to Facebook!");
+  } else {
+    toast(when === "schedule" ? `🕒 Scheduled for ${fmtWhen(scheduledAt)}` : "💾 Draft saved");
+  }
+  resetComposer();
+  updatePreview();
+  await loadPostList();
+}
+
+function postItem(p) {
+  const when = p.status === "posted" ? `Posted ${fmtWhen(p.posted_at)}`
+    : p.status === "scheduled" ? `🕒 ${fmtWhen(p.scheduled_at)}` : `Created ${fmtWhen(p.created_at)}`;
+  const kind = { schedule: "🩺 Schedule", absence: "📢 No doctor", announcement: "📢 Announcement" }[p.kind] || p.kind;
+  const canEdit = ["draft", "scheduled", "failed"].includes(p.status) && p.kind === "announcement";
+  return `<div class="item" data-id="${p.id}">
+    <div class="item-top"><span class="badge ${p.status}">${p.status}</span><span class="badge">${kind}</span><span class="when">${when}</span></div>
+    ${p.message ? `<div class="text">${esc(p.message)}</div>` : ""}
+    ${p.image_paths?.length ? `<div class="thumbs">${p.image_paths.map((x) => `<img src="${imgUrl(x)}" alt="" />`).join("")}</div>` : ""}
+    ${p.error && p.status === "failed" ? `<div class="err">⚠️ ${esc(p.error)}</div>` : ""}
+    <div class="row">
+      ${p.status === "posted" ? `<a class="btn small" href="${fbLink(p.fb_post_id)}" target="_blank" rel="noopener">View on Facebook ↗</a>` : ""}
+      ${p.status !== "posted" ? `<button class="btn small primary" data-act="publish">${p.status === "failed" ? "Try again" : "Post now"}</button>` : ""}
+      ${canEdit ? `<button class="btn small" data-act="edit">Edit</button>` : ""}
+      <button class="btn small danger" data-act="delete">Delete</button>
+    </div>
+  </div>`;
+}
+
+let postCache = [];
+async function loadPostList() {
+  let q = sb.from("posts").select("*").order("created_at", { ascending: false }).limit(40);
+  const f = $("#f-status")?.value;
+  if (f) q = q.eq("status", f);
+  postCache = check(await q);
+  $("#post-list").innerHTML = postCache.map(postItem).join("") || `<div class="empty">No posts yet.</div>`;
+  bindPostItems(loadPostList);
+}
+
+function bindPostItems(refresh) {
+  $$(".item[data-id] [data-act]").forEach((btn) => {
+    const id = btn.closest(".item").dataset.id;
+    btn.onclick = () => busy(btn, async () => {
+      const act = btn.dataset.act;
+      if (act === "publish") {
+        if (!confirm("Post this to Facebook now?")) return;
+        await api("publish_post", { id });
+        toast("✅ Posted to Facebook!");
+      } else if (act === "delete") {
+        const p = check(await sb.from("posts").select("*").eq("id", id).single());
+        const note = p.status === "posted" ? "\n\nThis only removes it from SHC Connect. To remove it from Facebook, delete it on the Page." : "";
+        if (!confirm("Delete this post?" + note)) return;
+        if (p.status !== "posted" && p.image_paths?.length) await sb.storage.from(BUCKET).remove(p.image_paths);
+        check(await sb.from("posts").delete().eq("id", id));
+        toast("Deleted");
+      } else if (act === "edit") {
+        if (!$("#c-msg")) await go("post");
+        const p = check(await sb.from("posts").select("*").eq("id", id).single());
+        composer = { id: p.id, existing: [...(p.image_paths || [])], files: [] };
+        $("#c-msg").value = p.message;
+        $("#c-title").textContent = "Edit post";
+        if (p.status === "scheduled" && p.scheduled_at) {
+          $('input[name="c-when"][value="schedule"]').checked = true;
+          const local = new Date(new Date(p.scheduled_at).getTime() - new Date().getTimezoneOffset() * 60e3);
+          $("#c-at").value = local.toISOString().slice(0, 16);
+        } else {
+          $('input[name="c-when"][value="draft"]').checked = true;
+        }
+        updateWhen();
+        updatePreview();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+      await refresh();
+    });
+  });
+}
+
+/* Templates */
+async function loadTemplates() {
+  const list = check(await sb.from("post_templates").select("*").order("sort").order("title"));
+  $("#tpl-list").innerHTML = list.map((t) => `
+    <div class="item"><div class="item-top"><b>${esc(t.title)}</b>
+      <span class="when"><button class="btn small" data-tedit="${t.id}">Edit</button>
+      <button class="btn small danger" data-tdel="${t.id}">Delete</button></span></div>
+      <div class="text">${esc(t.message)}</div></div>`).join("") || `<div class="empty">No templates yet.</div>`;
+  $$("[data-tedit]").forEach((b) => (b.onclick = () => editTemplate(list.find((t) => t.id === b.dataset.tedit))));
+  $$("[data-tdel]").forEach((b) => (b.onclick = () => busy(b, async () => {
+    if (!confirm("Delete this template?")) return;
+    check(await sb.from("post_templates").delete().eq("id", b.dataset.tdel));
+    await renderPost();
+  })));
+}
+
+function editTemplate(t) {
+  const box = document.createElement("div");
+  box.className = "item";
+  box.innerHTML = `<label>Template name<input id="te-title" value="${esc(t?.title)}" /></label>
+    <label>Text<textarea id="te-msg" rows="7">${esc(t?.message)}</textarea></label>
+    <div class="row"><button class="btn primary small" id="te-save">Save template</button>
+    <button class="btn small" id="te-from">Copy from the announcement box</button>
+    <button class="btn ghost small" id="te-cancel">Cancel</button></div>`;
+  const list = $("#tpl-list");
+  list.prepend(box);
+  $("#te-title").focus();
+  $("#te-from").onclick = () => ($("#te-msg").value = $("#c-msg").value);
+  $("#te-cancel").onclick = () => box.remove();
+  $("#te-save").onclick = (e) => busy(e.target, async () => {
+    const row = { title: $("#te-title").value.trim(), message: $("#te-msg").value };
+    if (!row.title) throw new Error("Give the template a name.");
+    check(t ? await sb.from("post_templates").update(row).eq("id", t.id) : await sb.from("post_templates").insert(row));
+    toast("Template saved");
+    await renderPost();
+  });
+}
+
+/* =====================================================================
+   DOCTOR SCHEDULES
+   ===================================================================== */
+async function renderSchedules() {
+  const today = phToday();
+  const [docs, slots, absences] = await Promise.all([
+    sb.from("doctors").select("*").order("sort").order("name"),
+    sb.from("doctor_schedules").select("*").order("weekday").order("start_time"),
+    sb.from("doctor_absences").select("*, doctors(name)").gte("absence_date", today).order("absence_date"),
+  ]).then((r) => r.map(check));
+
+  const dayOpts = DAYS.map((d, i) => `<option value="${i}" ${i === 1 ? "selected" : ""}>${d}</option>`).join("");
+  view.innerHTML = `
+    <div class="grid2">
+      <section class="card stack">
+        <div class="card-head"><h2>Doctors & weekly schedule</h2></div>
+        <div class="row">
+          <input id="dn-name" placeholder="Doctor's name (e.g. Dr. Juan Dela Cruz)" style="flex:2;min-width:200px" />
+          <input id="dn-spec" placeholder="Specialty (optional)" style="flex:1;min-width:140px" />
+          <button class="btn primary" id="dn-add">+ Add doctor</button>
+        </div>
+        <div class="stack" id="doctors">
+          ${docs.map((d) => doctorBlock(d, slots.filter((s) => s.doctor_id === d.id), dayOpts)).join("") || `<div class="empty">Add your first doctor above.</div>`}
+        </div>
+      </section>
+      <div class="stack">
+        <section class="card stack">
+          <h2>Doctor not available</h2>
+          <label>Doctor<select id="ab-doc"><option value="">All doctors (no doctor at all)</option>
+            ${docs.filter((d) => d.active).map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join("")}</select></label>
+          <div class="row">
+            <label style="flex:1">Date<input type="date" id="ab-date" value="${today}" min="${today}" /></label>
+            <label style="flex:2">Reason (optional)<input id="ab-reason" placeholder="e.g. Training, Leave, Meeting" /></label>
+          </div>
+          <label class="check"><input type="checkbox" id="ab-post" checked /> Post the announcement to Facebook now</label>
+          <button class="btn primary" id="ab-add">Save</button>
+          <div class="list">
+            ${absences.map((a) => `<div class="item" data-abs="${a.id}">
+              <div class="item-top"><b>${fmtDay(a.absence_date)}</b> — ${esc(a.doctors?.name ?? "All doctors")}
+                ${a.posted_at ? `<span class="badge posted">posted</span>` : ""}
+                <span class="when">
+                  ${a.fb_post_id ? `<a class="btn small" target="_blank" rel="noopener" href="${fbLink(a.fb_post_id)}">View ↗</a>` : `<button class="btn small primary" data-aact="post">Post</button>`}
+                  <button class="btn small danger" data-aact="del">Delete</button></span></div>
+              ${a.reason ? `<div class="muted">${esc(a.reason)}</div>` : ""}</div>`).join("") || `<div class="empty">No upcoming absences.</div>`}
+          </div>
+        </section>
+        <section class="card stack">
+          <h2>Post the weekly schedule</h2>
+          <div class="choice-row">
+            <label><input type="radio" name="wk" value="this" checked /> This week</label>
+            <label><input type="radio" name="wk" value="next" /> Next week</label>
+          </div>
+          <textarea id="wk-text" rows="12" readonly placeholder="Click Preview to see the post."></textarea>
+          <div class="row">
+            <button class="btn" id="wk-prev">Preview</button>
+            <button class="btn primary" id="wk-post">Post to Facebook</button>
+          </div>
+          <p class="muted">Automatic weekly posting: <b>${settings.schedule_autopost ? `ON — every ${DAYS[settings.schedule_post_day]} at ${fmtTime(settings.schedule_post_time)}` : "OFF"}</b> (change in Settings).</p>
+        </section>
+      </div>
+    </div>`;
+
+  $("#dn-add").onclick = (e) => busy(e.target, async () => {
+    const name = $("#dn-name").value.trim();
+    if (!name) throw new Error("Enter the doctor's name.");
+    check(await sb.from("doctors").insert({ name, specialty: $("#dn-spec").value.trim(), sort: docs.length }));
+    toast("Doctor added");
+    await renderSchedules();
+  });
+
+  $$(".doctor").forEach((el) => {
+    const id = el.dataset.doc;
+    $("[data-save]", el).onclick = (e) => busy(e.target, async () => {
+      check(await sb.from("doctors").update({
+        name: $("[data-f=name]", el).value.trim(),
+        specialty: $("[data-f=spec]", el).value.trim(),
+        active: $("[data-f=active]", el).checked,
+      }).eq("id", id));
+      toast("Saved");
+      await renderSchedules();
+    });
+    $("[data-del]", el).onclick = (e) => busy(e.target, async () => {
+      if (!confirm("Delete this doctor and their whole schedule?")) return;
+      check(await sb.from("doctors").delete().eq("id", id));
+      await renderSchedules();
+    });
+    $("[data-addslot]", el).onclick = (e) => busy(e.target, async () => {
+      const start = $("[data-s=start]", el).value, end = $("[data-s=end]", el).value;
+      if (!start || !end || end <= start) throw new Error("Check the start and end time.");
+      check(await sb.from("doctor_schedules").insert({
+        doctor_id: id, weekday: +$("[data-s=day]", el).value, start_time: start, end_time: end, note: $("[data-s=note]", el).value.trim(),
+      }));
+      await renderSchedules();
+    });
+    $$("[data-delslot]", el).forEach((b) => (b.onclick = () => busy(b, async () => {
+      check(await sb.from("doctor_schedules").delete().eq("id", b.dataset.delslot));
+      await renderSchedules();
+    })));
+  });
+
+  $("#ab-add").onclick = (e) => busy(e.target, async () => {
+    const date = $("#ab-date").value;
+    if (!date) throw new Error("Choose the date.");
+    const row = check(await sb.from("doctor_absences").insert({
+      doctor_id: $("#ab-doc").value || null, absence_date: date, reason: $("#ab-reason").value.trim(),
+    }).select().single());
+    if ($("#ab-post").checked) {
+      const { text } = await api("preview_absence", { absence_id: row.id });
+      if (confirm("Post this to Facebook?\n\n" + text)) {
+        await api("post_absence", { absence_id: row.id });
+        toast("✅ Announcement posted");
+      } else toast("Saved (not posted)");
+    } else toast("Saved");
+    await renderSchedules();
+  });
+
+  $$("[data-abs]").forEach((el) => {
+    const id = el.dataset.abs;
+    $$("[data-aact]", el).forEach((b) => (b.onclick = () => busy(b, async () => {
+      if (b.dataset.aact === "del") {
+        if (!confirm("Delete this absence?")) return;
+        check(await sb.from("doctor_absences").delete().eq("id", id));
+      } else {
+        const { text } = await api("preview_absence", { absence_id: id });
+        if (!confirm("Post this to Facebook?\n\n" + text)) return;
+        await api("post_absence", { absence_id: id });
+        toast("✅ Announcement posted");
+      }
+      await renderSchedules();
+    })));
+  });
+
+  const week = () => $('input[name="wk"]:checked').value;
+  $("#wk-prev").onclick = (e) => busy(e.target, async () => {
+    $("#wk-text").value = (await api("preview_schedule", { week: week() })).text;
+  });
+  $("#wk-post").onclick = (e) => busy(e.target, async () => {
+    const { text } = await api("preview_schedule", { week: week() });
+    $("#wk-text").value = text;
+    if (!confirm("Post this schedule to Facebook?")) return;
+    await api("post_schedule", { week: week() });
+    toast("✅ Schedule posted");
+  });
+}
+
+function doctorBlock(d, slots, dayOpts) {
+  return `<div class="doctor ${d.active ? "" : "off"}" data-doc="${d.id}">
+    <div class="doctor-head">
+      <input data-f="name" value="${esc(d.name)}" />
+      <input data-f="spec" value="${esc(d.specialty)}" placeholder="Specialty" />
+      <label class="check"><input type="checkbox" data-f="active" ${d.active ? "checked" : ""} /> Active</label>
+      <button class="btn small" data-save>Save</button>
+      <button class="btn small danger" data-del>Delete</button>
+    </div>
+    <div class="slots">
+      ${slots.map((s) => `<div class="slot"><b>${DAYS[s.weekday]}</b> ${fmtTime(s.start_time)} – ${fmtTime(s.end_time)}
+        ${s.note ? `<span class="muted">· ${esc(s.note)}</span>` : ""}
+        <button class="btn small ghost danger" data-delslot="${s.id}" title="Remove">✕</button></div>`).join("") || `<span class="muted">No schedule yet.</span>`}
+    </div>
+    <div class="slot-add">
+      <select data-s="day">${dayOpts}</select>
+      <input type="time" data-s="start" value="08:00" />
+      <input type="time" data-s="end" value="12:00" />
+      <input data-s="note" placeholder="Note (optional)" />
+      <button class="btn small" data-addslot>+ Add</button>
+    </div>
+  </div>`;
+}
+
+/* =====================================================================
+   SETTINGS
+   ===================================================================== */
+async function renderSettings() {
+  await loadSettings();
+  const s = settings;
+  const { data: auth } = await sb.auth.getUser();
+  view.innerHTML = `
+    <div class="grid2">
+      <section class="card stack">
+        <h2>Facebook Page</h2>
+        <label>Page name (shown in SHC Connect)<input id="s-name" value="${esc(s.page_name)}" /></label>
+        <label>Page ID<input id="s-page" value="${esc(s.page_id)}" placeholder="e.g. 102345678901234" /></label>
+        <div class="help">Find it on Facebook: open the Page → <b>About</b> → <b>Page transparency</b> → Page ID. The Page token is kept safely in Supabase secrets, not here.</div>
+        <div class="row"><button class="btn" id="s-test">Test connection</button><span id="s-test-out" class="muted"></span></div>
+      </section>
+      <section class="card stack">
+        <h2>Automatic weekly schedule</h2>
+        <label class="check"><input type="checkbox" id="s-auto" ${s.schedule_autopost ? "checked" : ""} /> Post the doctor's schedule automatically every week</label>
+        <div class="row">
+          <label style="flex:1">Day<select id="s-day">${DAYS.map((d, i) => `<option value="${i}" ${i === s.schedule_post_day ? "selected" : ""}>${d}</option>`).join("")}</select></label>
+          <label style="flex:1">Time (Philippine time)<input type="time" id="s-time" value="${esc(s.schedule_post_time)}" /></label>
+        </div>
+        <div class="help">Posting on Friday, Saturday or Sunday shares <b>next week's</b> schedule. Monday to Thursday shares <b>this week's</b>.</div>
+      </section>
+    </div>
+    <section class="card stack">
+      <h2>Post wording</h2>
+      <label>Schedule post — top line<input id="s-head" value="${esc(s.schedule_header)}" /></label>
+      <label>Schedule post — ending<textarea id="s-foot" rows="2">${esc(s.schedule_footer)}</textarea></label>
+      <label>"Doctor not available" post<textarea id="s-abs" rows="6">${esc(s.absence_template)}</textarea></label>
+      <div class="help">You can use <code>{date}</code>, <code>{doctor}</code> and <code>{reason}</code> in the "Doctor not available" post.</div>
+      <div class="row"><button class="btn primary" id="s-save">Save settings</button></div>
+    </section>
+    <section class="card"><p class="muted">Signed in as <b>${esc(auth?.user?.email)}</b>. To add staff accounts: Supabase → Authentication → Users → Add user.</p></section>`;
+
+  $("#s-save").onclick = (e) => busy(e.target, async () => {
+    check(await sb.from("settings").update({
+      page_name: $("#s-name").value.trim(),
+      page_id: $("#s-page").value.trim(),
+      schedule_autopost: $("#s-auto").checked,
+      schedule_post_day: +$("#s-day").value,
+      schedule_post_time: $("#s-time").value || "18:00",
+      schedule_header: $("#s-head").value,
+      schedule_footer: $("#s-foot").value,
+      absence_template: $("#s-abs").value,
+      updated_at: new Date().toISOString(),
+    }).eq("id", 1));
+    await loadSettings();
+    toast("Settings saved");
+  });
+  $("#s-test").onclick = (e) => busy(e.target, async () => {
+    $("#s-test-out").textContent = "";
+    const { page } = await api("test_connection");
+    $("#s-test-out").innerHTML = `✅ Connected to <b>${esc(page.name)}</b>${page.followers_count != null ? ` · ${Number(page.followers_count).toLocaleString()} followers` : ""}`;
+  });
+}
+
+init();
