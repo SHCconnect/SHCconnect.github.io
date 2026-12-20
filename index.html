@@ -3,41 +3,67 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SHC Connect — Babak Super Health Center</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230f7b5f'/><path d='M42 22h16v20h20v16H58v20H42V58H22V42h20z' fill='white'/></svg>" />
+  <title>SHC Connect — Super Health Center, Babak District</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23174a8b'/><path d='M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z' fill='white'/></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Montserrat:ital,wght@0,600;0,700;0,800;0,900;1,700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Montserrat:ital,wght@0,600;0,700;0,800;0,900;1,700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- Login -->
+  <!-- Sign in -->
   <section id="login" class="login hidden">
-    <form id="login-form" class="login-card">
-      <div class="brand big"><span class="logo">✚</span><div><b>SHC Connect</b><small>Babak Super Health Center</small></div></div>
-      <p class="muted">Sign in to post announcements to the Facebook Page.</p>
-      <label>Email<input type="email" id="login-email" required autocomplete="username" /></label>
-      <label>Password<input type="password" id="login-pass" required autocomplete="current-password" /></label>
-      <button class="btn primary wide" type="submit">Sign in</button>
-      <p id="login-error" class="error"></p>
-    </form>
+    <div class="login-panel">
+      <div class="login-side">
+        <div class="seal"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M13 6h6v7h7v6h-7v7h-6v-7H6v-6h7z" /></svg></div>
+        <h1>SHC Connect</h1>
+        <p>Facebook Page publishing for Super Health Center, Babak District.</p>
+        <p class="login-foot">Island Garden City of Samal</p>
+      </div>
+      <form id="login-form" class="login-form">
+        <h2>Sign in</h2>
+        <p class="muted">Use the staff account created for you in SHC Connect.</p>
+        <label>Email<input type="email" id="login-email" required autocomplete="username" /></label>
+        <label>Password<input type="password" id="login-pass" required autocomplete="current-password" /></label>
+        <button class="btn primary wide" type="submit">Sign in</button>
+        <p id="login-error" class="error" role="alert"></p>
+      </form>
+    </div>
   </section>
 
   <!-- App -->
-  <section id="app" class="hidden">
-    <header class="topbar">
-      <div class="brand"><span class="logo">✚</span><div><b>SHC Connect</b><small id="page-name">Babak Super Health Center</small></div></div>
-      <nav id="nav">
-        <button data-tab="dashboard" class="active">🏠 <span>Dashboard</span></button>
-        <button data-tab="post">📢 <span>Announcements</span></button>
-        <button data-tab="schedules">🩺 <span>Doctor Schedules</span></button>
-        <button data-tab="settings">⚙️ <span>Settings</span></button>
+  <div id="app" class="shell hidden">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="seal small"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M13 6h6v7h7v6h-7v7h-6v-7H6v-6h7z" /></svg></div>
+        <div><b>SHC Connect</b><small>Babak District</small></div>
+      </div>
+      <nav id="nav" aria-label="Main">
+        <button data-tab="dashboard" class="active"><span data-icon="home"></span><span>Overview</span></button>
+        <button data-tab="post"><span data-icon="megaphone"></span><span>Announcements</span></button>
+        <button data-tab="schedules"><span data-icon="stethoscope"></span><span>Doctor schedules</span></button>
+        <button data-tab="settings"><span data-icon="settings"></span><span>Settings</span></button>
       </nav>
-      <button id="logout" class="btn ghost small" title="Sign out">Sign out</button>
-    </header>
-    <main id="view"></main>
-  </section>
+      <div class="side-foot">
+        <div class="conn" id="conn">
+          <span class="dot"></span>
+          <div><b id="page-name">Facebook Page</b><small id="conn-text">Checking…</small></div>
+        </div>
+        <button id="logout" class="side-link"><span data-icon="logout"></span><span>Sign out</span></button>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="pagehead">
+        <div>
+          <h1 id="page-title">Overview</h1>
+          <p id="page-sub" class="muted"></p>
+        </div>
+        <div id="page-actions" class="row"></div>
+      </header>
+      <main id="view"></main>
+    </div>
+  </div>
 
-  <div id="toasts"></div>
+  <div id="toasts" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>

@@ -11,6 +11,32 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 const BUCKET = "post-images";
 let settings = {};
 
+/* ---------- icons (line style) ---------- */
+const ICON_PATHS = {
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
+  megaphone: '<path d="M3 11v2a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M17 8.5a5 5 0 0 1 0 7"/><path d="M19.5 6a8.5 8.5 0 0 1 0 12"/>',
+  stethoscope: '<path d="M5 3v5a5 5 0 0 0 10 0V3"/><path d="M10 13v2a5 5 0 0 0 10 0v-2"/><circle cx="20" cy="11" r="2"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
+  download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+  external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
+  template: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/>',
+  alert: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+};
+const icon = (name) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICON_PATHS[name] || ""}</svg>`;
+const plainLabel = (t) => String(t).replace(/^[^\p{L}\p{N}]+/u, "");
+const PAGES = {
+  dashboard: ["Overview", "Today's doctors and the posts waiting to go out."],
+  post: ["Announcements", "Write, design and schedule posts for the Facebook Page."],
+  schedules: ["Doctor schedules", "Weekly clinic hours and days when a doctor is not available."],
+  settings: ["Settings", "Facebook Page connection, automatic posting and post wording."],
+};
+
 /* ---------- helpers ---------- */
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -121,14 +147,23 @@ $("#logout").addEventListener("click", () => sb.auth.signOut());
 
 async function loadSettings() {
   settings = check(await sb.from("settings").select("*").eq("id", 1).single());
-  $("#page-name").textContent = settings.page_name || "Babak Super Health Center";
+  $("#page-name").textContent = settings.page_name || "Facebook Page";
+  const ok = !!settings.page_id;
+  $("#conn").className = "conn " + (ok ? "ok" : "warn");
+  $("#conn-text").textContent = ok ? "Page connected" : "Page ID not set";
 }
+$$("[data-icon]").forEach((el) => { el.outerHTML = icon(el.dataset.icon); });
 
 /* ---------- navigation ---------- */
 const views = { dashboard: renderDashboard, post: renderPost, schedules: renderSchedules, settings: renderSettings };
 $$("#nav button").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab)));
 async function go(tab) {
   $$("#nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  $("#page-title").textContent = PAGES[tab][0];
+  $("#page-sub").textContent = PAGES[tab][1];
+  $("#page-actions").innerHTML = tab === "dashboard" || tab === "schedules"
+    ? `<button class="btn primary" id="pa-new">${icon("plus")}New announcement</button>` : "";
+  if ($("#pa-new")) $("#pa-new").onclick = () => go("post");
   view.innerHTML = `<div class="loading">Loading…</div>`;
   try { await views[tab](); }
   catch (e) { view.innerHTML = `<div class="card"><p class="error">${esc(e.message)}</p></div>`; }
@@ -156,7 +191,7 @@ async function renderDashboard() {
   const todayRows = (slots.data || []).filter((s) => docMap.has(s.doctor_id)).map((s) => {
     const d = docMap.get(s.doctor_id);
     const off = allOff || (absToday.data || []).some((a) => a.doctor_id === s.doctor_id);
-    return `<div class="${off ? "absent" : ""}">${off ? "❌" : "👨‍⚕️"} <b>${esc(d.name)}</b> — ${off ? "not available" : `${fmtTime(s.start_time)}–${fmtTime(s.end_time)}`}</div>`;
+    return `<div class="${off ? "absent" : ""}"><b>${esc(d.name)}</b> <span class="muted">${off ? "Not available" : `${fmtTime(s.start_time)} – ${fmtTime(s.end_time)}`}</span></div>`;
   }).join("");
 
   view.innerHTML = `
@@ -164,18 +199,18 @@ async function renderDashboard() {
       <div class="stat"><b>${scheduled.count ?? 0}</b><span>Scheduled posts</span></div>
       <div class="stat"><b>${postedMonth.count ?? 0}</b><span>Posted this month</span></div>
       <div class="stat ${failed.count ? "warn" : ""}"><b>${failed.count ?? 0}</b><span>Failed posts</span></div>
-      <div class="stat"><b>${settings.schedule_autopost ? "ON" : "OFF"}</b><span>Auto weekly schedule${settings.schedule_autopost ? ` · ${DAYS[settings.schedule_post_day]} ${fmtTime(settings.schedule_post_time)}` : ""}</span></div>
+      <div class="stat"><b>${settings.schedule_autopost ? "On" : "Off"}</b><span>Weekly schedule post${settings.schedule_autopost ? `, ${DAYS[settings.schedule_post_day]} ${fmtTime(settings.schedule_post_time)}` : ""}</span></div>
     </div>
     <div class="grid2">
       <section class="card">
-        <div class="card-head"><h2>Doctors today · ${fmtDay(today)}</h2></div>
+        <div class="card-head"><h2>Doctors today</h2><span class="muted">${fmtDay(today)}</span></div>
         <div class="today-list">${todayRows || `<div class="empty">No doctor scheduled today.</div>`}</div>
         <div class="row" style="margin-top:14px">
           <button class="btn" id="d-absent">Mark doctor not available</button>
         </div>
       </section>
       <section class="card">
-        <div class="card-head"><h2>Coming up</h2><button class="btn primary" id="d-new">+ New announcement</button></div>
+        <div class="card-head"><h2>Scheduled posts</h2><button class="btn" id="d-new">View all posts</button></div>
         <div class="list">${(upcoming.data || []).map(postItem).join("") || `<div class="empty">No scheduled posts.</div>`}</div>
       </section>
     </div>`;
@@ -195,11 +230,11 @@ async function renderPost() {
     <div class="grid2">
       <section class="card stack">
         <div class="card-head"><h2 id="c-title">New announcement</h2>
-          <select id="c-tpl" style="width:auto"><option value="">📋 Use a template…</option>
+          <select id="c-tpl" style="width:auto"><option value="">Start from a template…</option>
             ${templates.map((t) => `<option value="${t.id}">${esc(t.title)}</option>`).join("")}</select>
         </div>
         <textarea id="c-msg" rows="11" placeholder="Write your announcement here…"></textarea>
-        <div class="row"><label class="file-btn">📷 Add photos<input type="file" id="c-files" accept="image/*" multiple /></label>
+        <div class="row"><label class="file-btn">${icon("image")}Add photos<input type="file" id="c-files" accept="image/*" multiple /></label>
           <span class="muted" id="c-count">0 characters</span></div>
         <div class="previews" id="c-previews"></div>
         <div class="choice-row">
@@ -216,15 +251,15 @@ async function renderPost() {
       <section class="card">
         <h2>Preview</h2>
         <div class="fb">
-          <div class="fb-head"><span class="logo">✚</span><div><b>${esc(settings.page_name)}</b><small id="p-when">Just now · 🌐</small></div></div>
+          <div class="fb-head"><span class="logo"><svg viewBox="0 0 32 32"><path d="M13 6h6v7h7v6h-7v7h-6v-7H6v-6h7z"/></svg></span><div><b>${esc(settings.page_name)}</b><small id="p-when">Just now</small></div></div>
           <div class="fb-text" id="p-text"><span class="muted">Your text will appear here.</span></div>
           <div class="fb-imgs" id="p-imgs"></div>
-          <div class="fb-foot"><span>👍 Like</span><span>💬 Comment</span><span>↗ Share</span></div>
+          <div class="fb-foot"><span>Like</span><span>Comment</span><span>Share</span></div>
         </div>
       </section>
     </div>
     <section class="card" id="maker">
-      <div class="card-head"><h2>🖼️ Image maker</h2><span class="muted">Makes a picture for your post in the Babak SHC style.</span></div>
+      <div class="card-head"><h2>Image maker</h2><span class="muted">Makes a picture for your post in the Babak SHC style.</span></div>
       <div class="grid2">
         <div class="stack">
           <div class="row">
@@ -248,7 +283,7 @@ async function renderPost() {
                 <input data-det-value="${i}" placeholder="Details" /></div>`).join("")}
             </div>
             <label>More text (optional)<textarea id="a-body" rows="2"></textarea></label>
-            <div class="row"><label class="file-btn">🖼️ Add a photo (optional)<input type="file" id="a-photo" accept="image/*" /></label>
+            <div class="row"><label class="file-btn">${icon("image")}Add a photo<input type="file" id="a-photo" accept="image/*" /></label>
               <button class="btn small ghost hidden" id="a-photo-x">Remove photo</button></div>
           </div>
 
@@ -280,8 +315,8 @@ async function renderPost() {
         <div class="stack maker-preview">
           <canvas id="a-canvas" class="adv-canvas"></canvas>
           <div class="row">
-            <button class="btn primary" id="a-add">➕ Add image to post</button>
-            <button class="btn" id="a-dl">⬇ Download PNG</button>
+            <button class="btn primary" id="a-add">${icon("plus")}Add image to post</button>
+            <button class="btn" id="a-dl">${icon("download")}Download PNG</button>
           </div>
         </div>
       </div>
@@ -295,7 +330,7 @@ async function renderPost() {
       <div class="list" id="post-list"></div>
     </section>
     <section class="card">
-      <div class="card-head"><h2>Templates</h2><button class="btn" id="t-add">+ New template</button></div>
+      <div class="card-head"><h2>Templates</h2><button class="btn" id="t-add">${icon("plus")}New template</button></div>
       <p class="muted">Ready-made announcements you post often. Pick one from "Use a template" above.</p>
       <div class="list" id="tpl-list"></div>
     </section>`;
@@ -331,59 +366,59 @@ async function renderPost() {
 /* ---------- Image maker ---------- */
 const IMG_PRESETS = {
   announcement: {
-    label: "📢 Announcement", layout: "announcement", theme: "blue", title: "ANNOUNCEMENT", topIcon: "megaphone",
+    label: "Announcement", layout: "announcement", theme: "blue", title: "ANNOUNCEMENT", topIcon: "megaphone",
     intro: "Please be informed that", main: "",
     details: [["calendar", "Date", ""], ["clock", "Time", ""], ["pin", "Venue", "Babak Super Health Center"], ["info", "", ""]],
     body: "", c1: "Thank you for your cooperation!", c2: "",
   },
   advisory: {
-    label: "⚠️ Public advisory", layout: "announcement", theme: "blue", title: "PUBLIC ADVISORY", topIcon: "megaphone",
+    label: "Public advisory", layout: "announcement", theme: "blue", title: "PUBLIC ADVISORY", topIcon: "megaphone",
     intro: "Please be informed that", main: "",
     details: [["calendar", "Date", ""], ["info", "Details", ""], ["", "", ""], ["", "", ""]],
     body: "", c1: "We apologize for any inconvenience this may cause.", c2: "Thank you for your understanding and cooperation.",
   },
   reminder: {
-    label: "🔔 Reminder", layout: "announcement", theme: "blue", title: "REMINDER", topIcon: "bell",
+    label: "Reminder", layout: "announcement", theme: "blue", title: "REMINDER", topIcon: "bell",
     intro: "A friendly reminder to everyone:", main: "",
     details: [["calendar", "Date", ""], ["clock", "Time", ""], ["clipboard", "Please bring", ""], ["", "", ""]],
     body: "", c1: "Thank you!", c2: "",
   },
   immunization: {
-    label: "💉 Immunization day", layout: "announcement", theme: "blue", title: "IMMUNIZATION DAY", topIcon: "syringe",
+    label: "Immunization day", layout: "announcement", theme: "blue", title: "IMMUNIZATION DAY", topIcon: "syringe",
     intro: "Calling all parents and guardians!", main: "FREE VACCINATION FOR INFANTS AND CHILDREN",
     details: [["calendar", "Date", ""], ["clock", "Time", "8:00 AM – 12:00 NN"], ["pin", "Venue", "Babak Super Health Center"],
       ["clipboard", "Please bring", "Baby book / Immunization card"]],
     body: "Protect your child. Vaccines are safe, effective and FREE.", c1: "Vaccines save lives!", c2: "",
   },
   event: {
-    label: "📅 Activity / event", layout: "announcement", theme: "green", title: "ACTIVITY", topIcon: "calendar",
+    label: "Activity / event", layout: "announcement", theme: "green", title: "ACTIVITY", topIcon: "calendar",
     intro: "You are invited to", main: "",
     details: [["calendar", "Date", ""], ["clock", "Time", ""], ["pin", "Venue", ""], ["people", "For", ""]],
     body: "", c1: "See you there!", c2: "",
   },
   closed: {
-    label: "🚫 Closed / holiday", layout: "announcement", theme: "red", title: "NOTICE OF CLOSURE", topIcon: "megaphone",
+    label: "Closed / holiday", layout: "announcement", theme: "red", title: "NOTICE OF CLOSURE", topIcon: "megaphone",
     intro: "Please be informed that", main: "BABAK SUPER HEALTH CENTER WILL BE CLOSED",
     details: [["calendar", "Date", ""], ["info", "Reason", ""], ["calendar", "Back to regular service", ""], ["", "", ""]],
     body: "For emergencies, please go to the nearest hospital.",
     c1: "We apologize for any inconvenience this may cause.", c2: "Thank you for your understanding and cooperation.",
   },
   notice: {
-    label: "❌ Service not available", layout: "notice", theme: "blue", title: "PUBLIC ADVISORY", topIcon: "megaphone",
+    label: "Service not available", layout: "notice", theme: "blue", title: "PUBLIC ADVISORY", topIcon: "megaphone",
     intro: "Please be informed that", headline: "THERE WILL BE NO",
     services: [["doctor", "Medical Consultation (OPD)"], ["dog", "Animal Bite Treatment Center (ABTC)"], ["", ""]],
     reason: "This is due to the scheduled Doctors' and Nurses' Seminar.",
     c1: "We apologize for any inconvenience this may cause.", c2: "Thank you for your understanding and cooperation.",
   },
   schedule: {
-    label: "🩺 Doctor's schedule", layout: "schedule", theme: "blue", title: "DOCTOR'S SCHEDULE", topIcon: "doctor",
+    label: "Doctor's schedule", layout: "schedule", theme: "blue", title: "DOCTOR'S SCHEDULE", topIcon: "doctor",
     intro: "", c1: "Schedules may change without prior notice.", c2: "Please follow our page for updates.",
   },
 };
 
 function iconOptions(withNone) {
   return (withNone ? `<option value="">— no icon —</option>` : "") +
-    SHCAdvisory.ICON_CHOICES.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+    SHCAdvisory.ICON_CHOICES.map(([v, t]) => `<option value="${v}">${plainLabel(t)}</option>`).join("");
 }
 function advisoryFooter() {
   return {
@@ -562,7 +597,7 @@ function setupAdvisoryMaker() {
     }
     updatePreview();
     window.scrollTo({ top: 0, behavior: "smooth" });
-    toast("🖼️ Image added to the post. Check the preview, then post it.");
+    toast("Image added to the post. Check the preview, then post it.");
   });
   $("#a-dl").onclick = (e) => busy(e.target, async () => {
     await SHCAdvisory.render(canvas, await advisoryData());
@@ -623,7 +658,7 @@ function updateWhen() {
   const when = $('input[name="c-when"]:checked').value;
   $("#c-at-wrap").classList.toggle("hidden", when !== "schedule");
   $("#c-submit").textContent = { now: "Post to Facebook", schedule: "Schedule post", draft: "Save draft" }[when];
-  $("#p-when").textContent = when === "schedule" && $("#c-at").value ? `${fmtWhen($("#c-at").value)} · 🌐` : "Just now · 🌐";
+  $("#p-when").textContent = when === "schedule" && $("#c-at").value ? `Scheduled for ${fmtWhen($("#c-at").value)}` : "Just now";
 }
 
 function updatePreview() {
@@ -635,7 +670,7 @@ function updatePreview() {
     ...composer.files.map((f, i) => ({ url: f.url, kind: "f", i })),
   ];
   $("#c-previews").innerHTML = all.map((a) =>
-    `<div class="ph"><img src="${a.url}" alt="" /><button data-kind="${a.kind}" data-i="${a.i}" title="Remove">✕</button></div>`).join("");
+    `<div class="ph"><img src="${a.url}" alt="" /><button data-kind="${a.kind}" data-i="${a.i}" title="Remove photo" aria-label="Remove photo">${icon("x")}</button></div>`).join("");
   $$("#c-previews button").forEach((b) => (b.onclick = () => {
     if (b.dataset.kind === "e") composer.existing.splice(+b.dataset.i, 1);
     else composer.files.splice(+b.dataset.i, 1);
@@ -681,9 +716,9 @@ async function submitPost() {
 
   if (when === "now") {
     await api("publish_post", { id: saved.id });
-    toast("✅ Posted to Facebook!");
+    toast("Posted to Facebook.");
   } else {
-    toast(when === "schedule" ? `🕒 Scheduled for ${fmtWhen(scheduledAt)}` : "💾 Draft saved");
+    toast(when === "schedule" ? `Scheduled for ${fmtWhen(scheduledAt)}.` : "Draft saved.");
   }
   resetComposer();
   updatePreview();
@@ -692,16 +727,16 @@ async function submitPost() {
 
 function postItem(p) {
   const when = p.status === "posted" ? `Posted ${fmtWhen(p.posted_at)}`
-    : p.status === "scheduled" ? `🕒 ${fmtWhen(p.scheduled_at)}` : `Created ${fmtWhen(p.created_at)}`;
-  const kind = { schedule: "🩺 Schedule", absence: "📢 No doctor", announcement: "📢 Announcement" }[p.kind] || p.kind;
+    : p.status === "scheduled" ? `Goes out ${fmtWhen(p.scheduled_at)}` : `Created ${fmtWhen(p.created_at)}`;
+  const kind = { schedule: "Doctor schedule", absence: "Doctor not available", announcement: "Announcement" }[p.kind] || p.kind;
   const canEdit = ["draft", "scheduled", "failed"].includes(p.status) && p.kind === "announcement";
   return `<div class="item" data-id="${p.id}">
-    <div class="item-top"><span class="badge ${p.status}">${p.status}</span><span class="badge">${kind}</span><span class="when">${when}</span></div>
+    <div class="item-top"><span class="badge ${p.status}">${p.status}</span><span class="badge kind">${kind}</span><span class="when">${when}</span></div>
     ${p.message ? `<div class="text">${esc(p.message)}</div>` : ""}
     ${p.image_paths?.length ? `<div class="thumbs">${p.image_paths.map((x) => `<img src="${imgUrl(x)}" alt="" />`).join("")}</div>` : ""}
-    ${p.error && p.status === "failed" ? `<div class="err">⚠️ ${esc(p.error)}</div>` : ""}
+    ${p.error && p.status === "failed" ? `<div class="err">Facebook refused this post: ${esc(p.error)}</div>` : ""}
     <div class="row">
-      ${p.status === "posted" ? `<a class="btn small" href="${fbLink(p.fb_post_id)}" target="_blank" rel="noopener">View on Facebook ↗</a>` : ""}
+      ${p.status === "posted" ? `<a class="btn small" href="${fbLink(p.fb_post_id)}" target="_blank" rel="noopener">${icon("external")}View on Facebook</a>` : ""}
       ${p.status !== "posted" ? `<button class="btn small primary" data-act="publish">${p.status === "failed" ? "Try again" : "Post now"}</button>` : ""}
       ${canEdit ? `<button class="btn small" data-act="edit">Edit</button>` : ""}
       <button class="btn small danger" data-act="delete">Delete</button>
@@ -727,14 +762,14 @@ function bindPostItems(refresh) {
       if (act === "publish") {
         if (!confirm("Post this to Facebook now?")) return;
         await api("publish_post", { id });
-        toast("✅ Posted to Facebook!");
+        toast("Posted to Facebook.");
       } else if (act === "delete") {
         const p = check(await sb.from("posts").select("*").eq("id", id).single());
         const note = p.status === "posted" ? "\n\nThis only removes it from SHC Connect. To remove it from Facebook, delete it on the Page." : "";
         if (!confirm("Delete this post?" + note)) return;
         if (p.status !== "posted" && p.image_paths?.length) await sb.storage.from(BUCKET).remove(p.image_paths);
         check(await sb.from("posts").delete().eq("id", id));
-        toast("Deleted");
+        toast("Post deleted.");
       } else if (act === "edit") {
         if (!$("#c-msg")) await go("post");
         const p = check(await sb.from("posts").select("*").eq("id", id).single());
@@ -791,7 +826,7 @@ function editTemplate(t) {
     const row = { title: $("#te-title").value.trim(), message: $("#te-msg").value };
     if (!row.title) throw new Error("Give the template a name.");
     check(t ? await sb.from("post_templates").update(row).eq("id", t.id) : await sb.from("post_templates").insert(row));
-    toast("Template saved");
+    toast("Template saved.");
     await renderPost();
   });
 }
@@ -815,7 +850,7 @@ async function renderSchedules() {
         <div class="row">
           <input id="dn-name" placeholder="Doctor's name (e.g. Dr. Juan Dela Cruz)" style="flex:2;min-width:200px" />
           <input id="dn-spec" placeholder="Specialty (optional)" style="flex:1;min-width:140px" />
-          <button class="btn primary" id="dn-add">+ Add doctor</button>
+          <button class="btn primary" id="dn-add">${icon("plus")}Add doctor</button>
         </div>
         <div class="stack" id="doctors">
           ${docs.map((d) => doctorBlock(d, slots.filter((s) => s.doctor_id === d.id), dayOpts)).join("") || `<div class="empty">Add your first doctor above.</div>`}
@@ -832,14 +867,14 @@ async function renderSchedules() {
           </div>
           <label class="check"><input type="checkbox" id="ab-post" checked /> Post the announcement to Facebook now</label>
           <label class="check"><input type="checkbox" id="ab-img" checked /> Include the PUBLIC ADVISORY image</label>
-          <div class="row"><button class="btn primary" id="ab-add">Save</button><button class="btn" id="ab-preview">🖼️ Preview image</button></div>
+          <div class="row"><button class="btn primary" id="ab-add">Save</button><button class="btn" id="ab-preview">${icon("image")}Preview image</button></div>
           <canvas id="ab-canvas" class="adv-canvas hidden"></canvas>
           <div class="list">
             ${absences.map((a) => `<div class="item" data-abs="${a.id}">
               <div class="item-top"><b>${fmtDay(a.absence_date)}</b> — ${esc(a.doctors?.name ?? "All doctors")}
                 ${a.posted_at ? `<span class="badge posted">posted</span>` : ""}
                 <span class="when">
-                  ${a.fb_post_id ? `<a class="btn small" target="_blank" rel="noopener" href="${fbLink(a.fb_post_id)}">View ↗</a>` : `<button class="btn small primary" data-aact="post">Post</button>`}
+                  ${a.fb_post_id ? `<a class="btn small" target="_blank" rel="noopener" href="${fbLink(a.fb_post_id)}">${icon("external")}View</a>` : `<button class="btn small primary" data-aact="post">Post</button>`}
                   <button class="btn small danger" data-aact="del">Delete</button></span></div>
               ${a.reason ? `<div class="muted">${esc(a.reason)}</div>` : ""}</div>`).join("") || `<div class="empty">No upcoming absences.</div>`}
           </div>
@@ -866,7 +901,7 @@ async function renderSchedules() {
     const name = $("#dn-name").value.trim();
     if (!name) throw new Error("Enter the doctor's name.");
     check(await sb.from("doctors").insert({ name, specialty: $("#dn-spec").value.trim(), sort: docs.length }));
-    toast("Doctor added");
+    toast("Doctor added.");
     await renderSchedules();
   });
 
@@ -908,8 +943,8 @@ async function renderSchedules() {
     }).select().single());
     if ($("#ab-post").checked) {
       const name = docs.find((d) => d.id === row.doctor_id)?.name ?? "";
-      if (await postAbsence(row, name, $("#ab-img").checked)) toast("✅ Announcement posted");
-      else toast("Saved (not posted)");
+      if (await postAbsence(row, name, $("#ab-img").checked)) toast("Announcement posted.");
+      else toast("Saved. Not posted to Facebook.");
     } else toast("Saved");
     await renderSchedules();
   });
@@ -931,7 +966,7 @@ async function renderSchedules() {
       } else {
         const abs = absences.find((a) => a.id === id);
         if (!(await postAbsence(abs, abs.doctors?.name ?? "", true))) return;
-        toast("✅ Announcement posted");
+        toast("Announcement posted.");
       }
       await renderSchedules();
     })));
@@ -963,7 +998,7 @@ async function renderSchedules() {
     const post = check(await sb.from("posts")
       .insert({ kind: "schedule", message: text, image_paths: paths, status: "draft" }).select().single());
     await api("publish_post", { id: post.id });
-    toast("✅ Schedule posted");
+    toast("Schedule posted.");
   });
 }
 
@@ -979,14 +1014,14 @@ function doctorBlock(d, slots, dayOpts) {
     <div class="slots">
       ${slots.map((s) => `<div class="slot"><b>${DAYS[s.weekday]}</b> ${fmtTime(s.start_time)} – ${fmtTime(s.end_time)}
         ${s.note ? `<span class="muted">· ${esc(s.note)}</span>` : ""}
-        <button class="btn small ghost danger" data-delslot="${s.id}" title="Remove">✕</button></div>`).join("") || `<span class="muted">No schedule yet.</span>`}
+        <button class="btn small ghost danger" data-delslot="${s.id}" title="Remove this time" aria-label="Remove this time">${icon("x")}</button></div>`).join("") || `<span class="muted">No schedule yet.</span>`}
     </div>
     <div class="slot-add">
       <select data-s="day">${dayOpts}</select>
       <input type="time" data-s="start" value="08:00" />
       <input type="time" data-s="end" value="12:00" />
       <input data-s="note" placeholder="Note (optional)" />
-      <button class="btn small" data-addslot>+ Add</button>
+      <button class="btn small" data-addslot>${icon("plus")}Add</button>
     </div>
   </div>`;
 }
@@ -1004,7 +1039,7 @@ async function renderSettings() {
         <h2>Facebook Page</h2>
         <label>Page name (shown in SHC Connect)<input id="s-name" value="${esc(s.page_name)}" /></label>
         <label>Page ID<input id="s-page" value="${esc(s.page_id)}" placeholder="e.g. 102345678901234" /></label>
-        <div class="help">Find it on Facebook: open the Page → <b>About</b> → <b>Page transparency</b> → Page ID. The Page token is kept safely in Supabase secrets, not here.</div>
+        <div class="help">Find it in the Graph API Explorer with <code>SHCBabak?fields=id,name</code>, or on Facebook under About, Page transparency. The Page token is kept safely in Supabase secrets, not here.</div>
         <div class="row"><button class="btn" id="s-test">Test connection</button><span id="s-test-out" class="muted"></span></div>
       </section>
       <section class="card stack">
@@ -1038,7 +1073,7 @@ async function renderSettings() {
       <div class="help">You can use <code>{date}</code>, <code>{doctor}</code> and <code>{reason}</code> in the "Doctor not available" post.</div>
       <div class="row"><button class="btn primary" id="s-save">Save settings</button></div>
     </section>
-    <section class="card"><p class="muted">Signed in as <b>${esc(auth?.user?.email)}</b>. To add staff accounts: Supabase → Authentication → Users → Add user.</p></section>`;
+    <section class="card"><p class="muted">Signed in as <b>${esc(auth?.user?.email)}</b>. To add a staff account, open Supabase, then Authentication, Users, Add user.</p></section>`;
 
   $("#s-save").onclick = (e) => busy(e.target, async () => {
     check(await sb.from("settings").update({
@@ -1060,12 +1095,12 @@ async function renderSettings() {
       updated_at: new Date().toISOString(),
     }).eq("id", 1));
     await loadSettings();
-    toast("Settings saved");
+    toast("Settings saved.");
   });
   $("#s-test").onclick = (e) => busy(e.target, async () => {
     $("#s-test-out").textContent = "";
     const { page } = await api("test_connection");
-    $("#s-test-out").innerHTML = `✅ Connected to <b>${esc(page.name)}</b>${page.followers_count != null ? ` · ${Number(page.followers_count).toLocaleString()} followers` : ""}`;
+    $("#s-test-out").innerHTML = `Connected to <b>${esc(page.name)}</b>${page.followers_count != null ? `, ${Number(page.followers_count).toLocaleString()} followers` : ""}`;
   });
 }
 
