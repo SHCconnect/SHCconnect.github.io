@@ -264,3 +264,15 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
   .svc-row, .det-row { grid-template-columns: 1fr 1fr; }
   .det-row input[data-det-value] { grid-column: 1 / -1; }
 }
+
+/* ---------- Countdown series ---------- */
+.cd-row { grid-template-columns: 40px 56px 118px minmax(0, 1fr) auto auto; display: grid; gap: 12px; align-items: center; justify-items: start; cursor: pointer; }
+.cd-row:hover { background: #f8fafc; }
+.cd-row.sel { background: var(--blue-soft); box-shadow: inset 3px 0 0 var(--blue); }
+.cd-title { font-size: 14px; }
+#nav { grid-auto-rows: auto; }
+@media (max-width: 820px) {
+  #nav { grid-template-columns: repeat(5, 1fr); }
+  .cd-row { grid-template-columns: 40px 56px 1fr auto; }
+  .cd-row .cd-title { grid-column: 1 / -1; }
+}

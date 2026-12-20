@@ -26,6 +26,7 @@ const ICON_PATHS = {
   send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
   template: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/>',
   alert: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+  hourglass: '<path d="M6 2h12M6 22h12"/><path d="M7 2v4a5 5 0 0 0 10 0V2"/><path d="M7 22v-4a5 5 0 0 1 10 0v4"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
 };
 const icon = (name) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICON_PATHS[name] || ""}</svg>`;
@@ -33,6 +34,7 @@ const plainLabel = (t) => String(t).replace(/^[^\p{L}\p{N}]+/u, "");
 const PAGES = {
   dashboard: ["Overview", "Today's doctors and the posts waiting to go out."],
   post: ["Announcements", "Write, design and schedule posts for the Facebook Page."],
+  countdown: ["Countdown series", "A daily post counting down to a holiday, each with a health reminder."],
   schedules: ["Doctor schedules", "Weekly clinic hours and days when a doctor is not available."],
   settings: ["Settings", "Facebook Page connection, automatic posting and post wording."],
 };
@@ -155,7 +157,7 @@ async function loadSettings() {
 $$("[data-icon]").forEach((el) => { el.outerHTML = icon(el.dataset.icon); });
 
 /* ---------- navigation ---------- */
-const views = { dashboard: renderDashboard, post: renderPost, schedules: renderSchedules, settings: renderSettings };
+const views = { dashboard: renderDashboard, post: renderPost, countdown: renderCountdown, schedules: renderSchedules, settings: renderSettings };
 $$("#nav button").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab)));
 async function go(tab) {
   $$("#nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
@@ -728,7 +730,7 @@ async function submitPost() {
 function postItem(p) {
   const when = p.status === "posted" ? `Posted ${fmtWhen(p.posted_at)}`
     : p.status === "scheduled" ? `Goes out ${fmtWhen(p.scheduled_at)}` : `Created ${fmtWhen(p.created_at)}`;
-  const kind = { schedule: "Doctor schedule", absence: "Doctor not available", announcement: "Announcement" }[p.kind] || p.kind;
+  const kind = { schedule: "Doctor schedule", absence: "Doctor not available", announcement: "Announcement", countdown: "Countdown" }[p.kind] || p.kind;
   const canEdit = ["draft", "scheduled", "failed"].includes(p.status) && p.kind === "announcement";
   return `<div class="item" data-id="${p.id}">
     <div class="item-top"><span class="badge ${p.status}">${p.status}</span><span class="badge kind">${kind}</span><span class="when">${when}</span></div>
@@ -1024,6 +1026,323 @@ function doctorBlock(d, slots, dayOpts) {
       <button class="btn small" data-addslot>${icon("plus")}Add</button>
     </div>
   </div>`;
+}
+
+/* =====================================================================
+   COUNTDOWN SERIES
+   ===================================================================== */
+const CD_EVENTS = {
+  christmas: {
+    name: "Christmas", month: 12, day: 25, theme: "xmas", topIcon: "tree", emoji: "🎄",
+    title: "CHRISTMAS COUNTDOWN", dayTitle: "MERRY CHRISTMAS", greeting: "Merry Christmas!",
+    closing: "Merry Christmas from all of us at the health center!",
+  },
+  newyear: {
+    name: "New Year", month: 1, day: 1, theme: "newyear", topIcon: "firework", emoji: "🎆",
+    title: "NEW YEAR COUNTDOWN", dayTitle: "HAPPY NEW YEAR", greeting: "Happy New Year!",
+    closing: "A safe and healthy New Year to everyone!",
+  },
+  custom: {
+    name: "", theme: "blue", topIcon: "calendar", emoji: "📢",
+    title: "COUNTDOWN", dayTitle: "", greeting: "", closing: "From all of us at Babak Super Health Center.",
+  },
+};
+
+/* Pre-written tips: [icon, label, title, [points]] by days to go (0 = the day itself) */
+const CD_TIPS = {
+  christmas: {
+    6: ["heart", "Healthy holiday tip", "Stay active during the holiday rush", ["Take a 30-minute walk every day.", "Use the stairs and walk when you can.", "Get 7 to 8 hours of sleep."]],
+    5: ["info", "Healthy holiday tip", "Wash your hands, protect your family", ["Wash hands with soap before cooking and eating.", "Cover your cough and sneeze.", "Stay home if you are sick."]],
+    4: ["plate", "Healthy holiday tip", "Enjoy the Noche Buena, but eat in moderation", ["Go easy on salty, fatty and sweet food, especially if you have high blood pressure or diabetes.", "Fill half your plate with fruits and vegetables.", "Drink water instead of soft drinks and alcohol."]],
+    3: ["plate", "Food safety", "Keep holiday leftovers safe", ["Refrigerate leftovers within 2 hours after eating.", "Reheat food until it is steaming hot.", "When in doubt, throw it out."]],
+    2: ["shield", "Safe travel", "Going home for the holidays?", ["Get enough rest before a long trip.", "Never drink and drive.", "Always wear a helmet or seatbelt."]],
+    1: ["pill", "Maintenance medicines", "Don't skip your maintenance medicines", ["Keep taking your medicines for blood pressure and diabetes, even on holidays.", "Make sure you have enough medicine for the holidays.", "Avoid too much salty food and alcohol."]],
+    0: ["heart", "Season's greetings", "Merry Christmas from Babak Super Health Center", ["Rest well and enjoy time with your family.", "For emergencies, go to the nearest hospital right away.", "Thank you for trusting us this year."]],
+  },
+  newyear: {
+    6: ["heart", "Healthy holiday tip", "Bounce back after Christmas", ["Go back to regular meals with more vegetables.", "Drink plenty of water.", "Take a 30-minute walk each day."]],
+    5: ["shield", "Iwas Paputok", "Welcome the New Year with all ten fingers", ["Skip firecrackers. Celebrate with torotot, lights and music instead.", "Join your barangay's community fireworks display instead of lighting your own.", "Keep pets indoors and calm."]],
+    4: ["shield", "Iwas Paputok", "Keep children safe from firecrackers", ["Never let children light or pick up firecrackers.", "Do not pick up unexploded firecrackers.", "Stay indoors at midnight to avoid stray bullets."]],
+    3: ["info", "First aid", "If a firecracker injures someone", ["Go to the nearest health facility right away.", "Do not put toothpaste, oil or other home remedies on burns.", "Ask about an anti-tetanus shot for any firecracker wound."]],
+    2: ["heart", "Healthy holiday tip", "Go easy on alcohol", ["Drink in moderation, or not at all.", "Never drink and drive.", "Alternate each drink with a glass of water."]],
+    1: ["plate", "Media Noche", "Plan a healthier Media Noche", ["Round fruits are a tradition, and they are healthy too.", "Limit salty, fatty and sweet food.", "Wash hands before preparing and eating food."]],
+    0: ["heart", "New Year wishes", "A healthy New Year to every family", ["Start the year with a check-up at your health center.", "For emergencies, go to the nearest hospital right away.", "Thank you for trusting us this year."]],
+  },
+};
+const CD_GENERIC = [
+  ["heart", "Healthy tip", "Move more every day", ["Take a 30-minute walk.", "Stretch after sitting for a long time.", "Play outdoors with your kids."]],
+  ["plate", "Healthy tip", "Eat a balanced plate", ["Half fruits and vegetables.", "A quarter rice or root crops.", "A quarter fish, meat, eggs or beans."]],
+  ["info", "Healthy tip", "Clean hands save lives", ["Wash with soap for 20 seconds.", "Wash before eating and after using the toilet.", "Teach children to wash their hands."]],
+  ["heart", "Healthy tip", "Drink enough water", ["Drink 8 glasses of water a day.", "Choose water over soft drinks.", "Drink more when the weather is hot."]],
+];
+
+const pad2 = (n) => String(n).padStart(2, "0");
+const daysBetween = (a, b) => Math.round((new Date(b + "T00:00:00Z") - new Date(a + "T00:00:00Z")) / 86400000);
+let cd = null;
+
+function cdEventDate(key, customDate) {
+  if (key === "custom") return customDate || addDaysStr(phToday(), 7);
+  const today = phToday(), y = +today.slice(0, 4), e = CD_EVENTS[key];
+  let d = `${y}-${pad2(e.month)}-${pad2(e.day)}`;
+  if (d < today) d = `${y + 1}-${pad2(e.month)}-${pad2(e.day)}`;
+  return d;
+}
+function cdDefaultTip(key, daysToGo, idx) {
+  const t = (CD_TIPS[key] || {})[daysToGo] || CD_GENERIC[idx % CD_GENERIC.length];
+  return { tipIcon: t[0], tipLabel: t[1], tipTitle: t[2], tipPoints: [...t[3]] };
+}
+function cdEventInfo() {
+  const e = { ...CD_EVENTS[cd.event] };
+  if (cd.event === "custom") {
+    e.name = cd.customName || "the event";
+    e.dayTitle = (cd.customName || "Today").toUpperCase();
+    e.greeting = cd.customName ? `${cd.customName} is today!` : "Today is the day!";
+  }
+  return e;
+}
+function cdImageData(date, data) {
+  const e = cdEventInfo();
+  const days = daysBetween(date, cd.eventDate);
+  return {
+    layout: "countdown", theme: e.theme, topIcon: e.topIcon,
+    title: days > 0 ? e.title : e.dayTitle, days,
+    until: `until ${e.name}`, eventDate: SHCAdvisory.longDate(cd.eventDate).replace(/^/, SHCAdvisory.weekday(cd.eventDate) + ", "),
+    greeting: e.greeting, ...data, closing1: e.closing, closing2: "", ...advisoryFooter(),
+  };
+}
+function cdCaption(date, data) {
+  const e = cdEventInfo();
+  const days = daysBetween(date, cd.eventDate);
+  const head = days > 0 ? `${days} ${days === 1 ? "DAY" : "DAYS"} TO GO until ${e.name}!` : e.greeting;
+  return [`${e.emoji} ${head}`, "", `${data.tipLabel}: ${data.tipTitle}`,
+    ...data.tipPoints.filter(Boolean).map((p) => `• ${p}`), "", e.closing].join("\n");
+}
+const cdSeriesKey = () => `${cd.event}-${cd.eventDate}`;
+function cdDates() {
+  const out = [];
+  const last = cd.greetingDay ? cd.eventDate : addDaysStr(cd.eventDate, -1);
+  for (let d = cd.start; d <= last && out.length < 31; d = addDaysStr(d, 1)) out.push(d);
+  return out;
+}
+
+async function renderCountdown() {
+  const today = phToday();
+  if (!cd) {
+    const md = today.slice(5);
+    const ev = md >= "12-26" || md <= "01-01" ? "newyear" : "christmas";
+    cd = { event: ev, customName: "", customDate: "", time: "07:00", greetingDay: true, selected: null, editing: null };
+    cdResetDates();
+  }
+  await cdLoad();
+  const e = cdEventInfo();
+  $("#page-actions").innerHTML = `<button class="btn" id="cd-cancel">Cancel unposted</button>
+    <button class="btn primary" id="cd-schedule">${icon("send")}Schedule all</button>`;
+  view.innerHTML = `
+    <section class="card">
+      <div class="row" style="gap:14px;align-items:flex-end">
+        <label style="width:220px">Countdown to<select id="cd-event">
+          <option value="christmas">Christmas</option><option value="newyear">New Year</option><option value="custom">Other event</option></select></label>
+        <label style="width:200px" class="${cd.event === "custom" ? "" : "hidden"}">Event name<input id="cd-name" value="${esc(cd.customName)}" placeholder="e.g. Immunization Week" /></label>
+        <label style="width:170px">Event date<input type="date" id="cd-date" value="${cd.eventDate}" ${cd.event === "custom" ? "" : "disabled"} /></label>
+        <label style="width:170px">Start on<input type="date" id="cd-start" value="${cd.start}" max="${cd.eventDate}" /></label>
+        <label style="width:150px">Post every day at<input type="time" id="cd-time" value="${cd.time}" /></label>
+        <label class="check" style="margin-bottom:10px"><input type="checkbox" id="cd-greet" ${cd.greetingDay ? "checked" : ""} /> Post a greeting on the day itself</label>
+      </div>
+    </section>
+    <div class="grid2" style="grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)">
+      <section class="card">
+        <div class="card-head"><h2>Daily posts</h2><span class="muted">Tips are pre-written. Click a day to preview or edit it.</span></div>
+        <div class="list" id="cd-list"></div>
+      </section>
+      <div class="stack maker-preview">
+        <section class="card">
+          <div class="card-head"><h2 id="cd-prev-title">Preview</h2><span id="cd-prev-badge"></span></div>
+          <canvas id="cd-canvas" class="adv-canvas"></canvas>
+          <p class="muted" id="cd-prev-when" style="margin:10px 0 0"></p>
+        </section>
+        <section class="card stack hidden" id="cd-editor"></section>
+      </div>
+    </div>`;
+  $("#cd-event").value = cd.event;
+  $("#cd-event").onchange = (ev) => { cd.event = ev.target.value; cd.touched = false; cd.selected = null; cd.editing = null; cdResetDates(); renderCountdown(); };
+  $("#cd-name").oninput = (ev) => { cd.customName = ev.target.value; cdDraw(); };
+  $("#cd-date").onchange = (ev) => { cd.customDate = ev.target.value; cd.touched = false; cdResetDates(); renderCountdown(); };
+  $("#cd-start").onchange = (ev) => { cd.start = ev.target.value; cd.touched = true; renderCountdown(); };
+  $("#cd-time").onchange = (ev) => { cd.time = ev.target.value || "07:00"; cdList(); cdDraw(); };
+  $("#cd-greet").onchange = (ev) => { cd.greetingDay = ev.target.checked; renderCountdown(); };
+  $("#cd-schedule").onclick = (ev) => busy(ev.target, cdScheduleAll);
+  $("#cd-cancel").onclick = (ev) => busy(ev.target, cdCancel);
+  cdList();
+  cdDraw();
+  cdEditor();
+}
+
+function cdResetDates() {
+  cd.eventDate = cdEventDate(cd.event, cd.customDate);
+  const today = phToday();
+  const earliest = addDaysStr(cd.eventDate, -6);
+  cd.start = earliest > today ? earliest : today;
+  if (cd.start > cd.eventDate) cd.start = cd.eventDate;
+}
+
+/* Load saved days and their posts for this series */
+async function cdLoad() {
+  const rows = check(await sb.from("countdown_items").select("*").eq("series", cdSeriesKey()));
+  const ids = rows.map((r) => r.post_id).filter(Boolean);
+  const posts = ids.length ? check(await sb.from("posts").select("id,status,scheduled_at,posted_at,fb_post_id,image_paths").in("id", ids)) : [];
+  const pm = new Map(posts.map((p) => [p.id, p]));
+  cd.saved = new Map(rows.map((r) => [r.item_date, { ...r, post: pm.get(r.post_id) || null }]));
+  // If this series was scheduled before, start from its first saved day and keep its time
+  if (rows.length && !cd.touched) {
+    const first = rows.map((r) => r.item_date).sort()[0];
+    if (first < cd.start) cd.start = first;
+    const anyPost = posts.find((p) => p.scheduled_at);
+    if (anyPost) cd.time = new Date(new Date(anyPost.scheduled_at).getTime() + 8 * 3600e3).toISOString().slice(11, 16);
+    cd.touched = true;
+  }
+  cd.items = cdDates().map((date, i) => {
+    const s = cd.saved.get(date);
+    return { date, data: s?.data?.tipTitle ? s.data : cdDefaultTip(cd.event, daysBetween(date, cd.eventDate), i), saved: s || null };
+  });
+  if (!cd.selected || !cd.items.some((it) => it.date === cd.selected)) cd.selected = cd.items[0]?.date || null;
+}
+
+function cdWhen(date) {
+  return new Date(`${date}T${cd.time}:00+08:00`);
+}
+function cdList() {
+  const box = $("#cd-list");
+  if (!cd.items.length) { box.innerHTML = `<div class="empty">The start date is after the event. Choose an earlier start date.</div>`; return; }
+  box.innerHTML = cd.items.map((it) => {
+    const days = daysBetween(it.date, cd.eventDate);
+    const st = it.saved?.post?.status;
+    const label = days > 0 ? `${days} ${days === 1 ? "day" : "days"} to go` : "On the day";
+    const d = new Date(it.date + "T00:00:00Z");
+    return `<div class="item cd-row ${it.date === cd.selected ? "sel" : ""}" data-date="${it.date}">
+      <b>${d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })}</b>
+      <span>${d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}</span>
+      <span class="badge kind">${label}</span>
+      <span class="cd-title">${esc(it.data.tipTitle)}</span>
+      ${st ? `<span class="badge ${st}">${st}</span>` : `<span class="badge">not scheduled</span>`}
+      <button class="btn small" data-edit="${it.date}">Edit</button>
+    </div>`;
+  }).join("");
+  $$(".cd-row").forEach((row) => (row.onclick = (ev) => {
+    cd.selected = row.dataset.date;
+    if (ev.target.dataset.edit) cd.editing = row.dataset.date;
+    cdList(); cdDraw(); cdEditor();
+  }));
+}
+
+async function cdDraw() {
+  const it = cd.items.find((x) => x.date === cd.selected);
+  const c = $("#cd-canvas");
+  if (!it || !c) return;
+  const d = new Date(it.date + "T00:00:00Z");
+  $("#cd-prev-title").textContent = d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
+  const st = it.saved?.post?.status;
+  $("#cd-prev-badge").innerHTML = st ? `<span class="badge ${st}">${st}</span>` : "";
+  $("#cd-prev-when").textContent = st === "posted"
+    ? `Posted ${fmtWhen(it.saved.post.posted_at)}.`
+    : `${st === "scheduled" ? "Goes out" : "Would go out"} ${fmtWhen(cdWhen(it.date).toISOString())}.`;
+  await SHCAdvisory.render(c, cdImageData(it.date, it.data));
+}
+
+function cdEditor() {
+  const box = $("#cd-editor");
+  const it = cd.items.find((x) => x.date === cd.editing);
+  if (!it) { box.classList.add("hidden"); return; }
+  const posted = it.saved?.post?.status === "posted";
+  box.classList.remove("hidden");
+  box.innerHTML = `
+    <div class="card-head" style="margin:0"><h2>Edit tip</h2><button class="btn small ghost" id="cde-close">Close</button></div>
+    ${posted ? `<p class="help">This day is already posted. Changes here won't change the Facebook post.</p>` : ""}
+    <div class="row">
+      <label style="flex:1;min-width:140px">Icon<select id="cde-icon">${iconOptions(false)}</select></label>
+      <label style="flex:2;min-width:180px">Label<input id="cde-label" value="${esc(it.data.tipLabel)}" /></label>
+    </div>
+    <label>Title<input id="cde-title" value="${esc(it.data.tipTitle)}" /></label>
+    ${[0, 1, 2].map((i) => `<label>Point ${i + 1}<input data-cde-point="${i}" value="${esc(it.data.tipPoints[i] || "")}" /></label>`).join("")}
+    <div class="row">
+      <button class="btn primary" id="cde-save">Save tip</button>
+      <button class="btn" id="cde-reset">Use the pre-written tip</button>
+    </div>`;
+  $("#cde-icon").value = it.data.tipIcon;
+  const read = () => ({
+    tipIcon: $("#cde-icon").value, tipLabel: $("#cde-label").value.trim(), tipTitle: $("#cde-title").value.trim(),
+    tipPoints: [0, 1, 2].map((i) => $(`[data-cde-point="${i}"]`).value.trim()).filter(Boolean),
+  });
+  $$("#cd-editor input, #cd-editor select").forEach((el) => el.addEventListener("input", () => { it.data = read(); cdDraw(); }));
+  $("#cde-close").onclick = () => { cd.editing = null; cdEditor(); };
+  $("#cde-reset").onclick = () => {
+    it.data = cdDefaultTip(cd.event, daysBetween(it.date, cd.eventDate), cd.items.indexOf(it));
+    cdEditor(); cdDraw(); cdList();
+  };
+  $("#cde-save").onclick = (ev) => busy(ev.target, async () => {
+    it.data = read();
+    if (!it.data.tipTitle) throw new Error("Write a title for the tip.");
+    if (it.saved?.post && ["scheduled", "draft", "failed"].includes(it.saved.post.status)) {
+      await cdScheduleOne(it);
+      toast("Tip saved and the scheduled post updated.");
+    } else {
+      check(await sb.from("countdown_items").upsert(
+        { series: cdSeriesKey(), item_date: it.date, data: it.data, updated_at: new Date().toISOString() },
+        { onConflict: "series,item_date" }));
+      toast("Tip saved.");
+    }
+    await cdLoad(); cdList(); cdDraw();
+  });
+}
+
+/* Makes the picture, uploads it and creates or updates the scheduled post */
+async function cdScheduleOne(it) {
+  const c = document.createElement("canvas");
+  await SHCAdvisory.render(c, cdImageData(it.date, it.data));
+  const path = await uploadBlob(await SHCAdvisory.toBlob(c));
+  const row = {
+    kind: "countdown", message: cdCaption(it.date, it.data), image_paths: [path],
+    status: "scheduled", scheduled_at: cdWhen(it.date).toISOString(), error: null,
+  };
+  let postId = it.saved?.post_id;
+  const old = it.saved?.post;
+  if (postId && old && old.status !== "posted" && old.status !== "publishing") {
+    check(await sb.from("posts").update(row).eq("id", postId));
+    if (old.image_paths?.length) await sb.storage.from(BUCKET).remove(old.image_paths);
+  } else {
+    postId = check(await sb.from("posts").insert(row).select("id").single()).id;
+  }
+  check(await sb.from("countdown_items").upsert(
+    { series: cdSeriesKey(), item_date: it.date, data: it.data, post_id: postId, updated_at: new Date().toISOString() },
+    { onConflict: "series,item_date" }));
+}
+
+async function cdScheduleAll() {
+  const todo = cd.items.filter((it) => !["posted", "publishing"].includes(it.saved?.post?.status));
+  if (!todo.length) { toast("Every day in this countdown is already posted."); return; }
+  const late = todo.filter((it) => cdWhen(it.date) < new Date());
+  const msg = `Schedule ${todo.length} post${todo.length > 1 ? "s" : ""}, one each day at ${fmtTime(cd.time)}?` +
+    (late.length ? `\n\n${late.length} of them ${late.length > 1 ? "are" : "is"} already past ${fmtTime(cd.time)} and will go out within 5 minutes.` : "");
+  if (!confirm(msg)) return;
+  const btn = $("#cd-schedule");
+  for (let i = 0; i < todo.length; i++) {
+    btn.textContent = `Scheduling ${i + 1} of ${todo.length}…`;
+    await cdScheduleOne(todo[i]);
+  }
+  toast(`${todo.length} countdown post${todo.length > 1 ? "s" : ""} scheduled.`);
+  await renderCountdown();
+}
+
+async function cdCancel() {
+  const waiting = cd.items.filter((it) => it.saved?.post && ["scheduled", "draft", "failed"].includes(it.saved.post.status));
+  if (!waiting.length) { toast("Nothing to cancel. No posts are waiting in this countdown."); return; }
+  if (!confirm(`Cancel ${waiting.length} post${waiting.length > 1 ? "s" : ""} that ${waiting.length > 1 ? "haven't" : "hasn't"} gone out yet? Your edited tips are kept.`)) return;
+  for (const it of waiting) {
+    check(await sb.from("countdown_items").update({ post_id: null }).eq("series", cdSeriesKey()).eq("item_date", it.date));
+    if (it.saved.post.image_paths?.length) await sb.storage.from(BUCKET).remove(it.saved.post.image_paths);
+    check(await sb.from("posts").delete().eq("id", it.saved.post_id));
+  }
+  toast("Countdown posts cancelled.");
+  await renderCountdown();
 }
 
 /* =====================================================================

@@ -16,6 +16,8 @@
     red:    { name: "Red (urgent)", main: "#b3261e", ink: "#8c1d17", soft: "#c4615b", off: "#8c1d17" },
     orange: { name: "Orange",       main: "#c25e00", ink: "#8f4500", soft: "#cf8a48", off: "#b3261e" },
     purple: { name: "Purple",       main: "#5b3a9e", ink: "#432a78", soft: "#8a72c0", off: "#c0392b" },
+    xmas:    { name: "Christmas",  main: "#a51d2d", ink: "#7a1420", soft: "#c9606b", off: "#7a1420", accent: "#1e6b3a" },
+    newyear: { name: "New Year",   main: "#0f2a4a", ink: "#0f2a4a", soft: "#5b7bb0", off: "#b3261e", accent: "#c9971f" },
     pink:   { name: "Pink",         main: "#c2185b", ink: "#8e1245", soft: "#d06a92", off: "#8e1245" },
   };
 
@@ -92,6 +94,20 @@
     heart: (f, b) => svg("0 0 100 100", `
       <path d="M50 90 C20 68 8 52 8 34 C8 20 19 10 32 10 C40 10 46 14 50 20 C54 14 60 10 68 10 C81 10 92 20 92 34 C92 52 80 68 50 90 Z" fill="${f}"/>
       <path d="M24 46 H39 L45 33 L54 60 L60 46 H76" stroke="${b}" stroke-width="5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>`),
+    tree: (f, b) => svg("0 0 100 100", `
+      <path d="M50 8 L60 26 L54 26 L68 46 L60 46 L78 70 L22 70 L40 46 L32 46 L46 26 L40 26 Z" fill="${f}"/>
+      <rect x="44" y="70" width="12" height="16" fill="${f}"/>
+      <circle cx="44" cy="40" r="3" fill="${b}"/><circle cx="58" cy="54" r="3" fill="${b}"/><circle cx="42" cy="62" r="3" fill="${b}"/>`),
+    firework: (f) => svg("0 0 100 100", `
+      <g stroke="${f}" stroke-width="6" stroke-linecap="round">
+      <path d="M50 10 V30 M50 70 V90 M10 50 H30 M70 50 H90 M22 22 L36 36 M64 64 L78 78 M78 22 L64 36 M36 64 L22 78"/></g>
+      <circle cx="50" cy="50" r="8" fill="${f}"/>`),
+    plate: (f, b) => svg("0 0 100 100", `
+      <circle cx="50" cy="52" r="38" fill="${f}"/><circle cx="50" cy="52" r="26" fill="${b}"/>
+      <path d="M50 30 A22 22 0 0 1 72 52 L50 52 Z" fill="${f}" opacity=".55"/>`),
+    shield: (f, b) => svg("0 0 100 100", `
+      <path d="M50 6 L86 20 V48 C86 72 70 88 50 96 C30 88 14 72 14 48 V20 Z" fill="${f}"/>
+      <path d="M33 52 L45 64 L68 38" stroke="${b}" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`),
     bell: (f) => svg("0 0 100 100", `
       <path d="M50 8 C33 8 23 21 23 38 V58 L12 74 H88 L77 58 V38 C77 21 67 8 50 8 Z" fill="${f}"/>
       <circle cx="50" cy="84" r="10" fill="${f}"/>`),
@@ -107,9 +123,10 @@
     ["doctor", "🩺 Doctor"], ["syringe", "💉 Vaccine"], ["baby", "👶 Child / Maternal"], ["dog", "🐕 Animal bite"],
     ["tooth", "🦷 Dental"], ["lab", "🧪 Laboratory"], ["pill", "💊 Medicine"], ["heart", "❤️ Health"],
     ["bell", "🔔 Reminder"], ["megaphone", "📢 Megaphone"],
+    ["plate", "🍽️ Healthy food"], ["shield", "🛡️ Safety"], ["tree", "🎄 Christmas tree"], ["firework", "🎆 Fireworks"],
   ];
   const EMOJI = { calendar: "📅", clock: "⏰", pin: "📍", people: "👥", clipboard: "📋", info: "ℹ️", phone: "📞",
-    doctor: "🩺", syringe: "💉", baby: "👶", dog: "🐕", tooth: "🦷", lab: "🧪", pill: "💊", heart: "❤️", bell: "🔔", megaphone: "📢" };
+    doctor: "🩺", syringe: "💉", baby: "👶", dog: "🐕", tooth: "🦷", lab: "🧪", pill: "💊", heart: "❤️", bell: "🔔", megaphone: "📢", plate: "🍽️", shield: "🛡️", tree: "🎄", firework: "🎆" };
 
   const cache = {};
   function loadIcon(name, f, b = "#fff") {
@@ -477,6 +494,57 @@
     }
   }
 
+  /* ---------- layout: COUNTDOWN ---------- */
+  async function drawCountdown(ctx, d, T, limit) {
+    const top = 186, h = limit - top, x = 30, w = 560;
+    const A = T.accent || T.soft;
+    // decorative dots on the number block
+    ctx.fillStyle = T.main;
+    rr(ctx, x, top, w, h, 30); ctx.fill();
+    ctx.save(); rr(ctx, x, top, w, h, 30); ctx.clip();
+    ctx.fillStyle = "rgba(255,255,255,0.10)";
+    for (let i = 0; i < 26; i++) { const cx = x + ((i * 97) % w), cy = top + ((i * 53) % h); ctx.beginPath(); ctx.arc(cx, cy, 4 + (i % 4) * 3, 0, 7); ctx.fill(); }
+    ctx.fillStyle = A; ctx.fillRect(x, top + h - 18, w, 18);
+    ctx.restore();
+    ctx.fillStyle = "#fff";
+    if (d.days > 0) {
+      ctx.font = font(900, 300); centered(ctx, String(d.days), x + w / 2, top + 300);
+      fit(ctx, d.days === 1 ? "DAY TO GO" : "DAYS TO GO", w - 60, 56, 900); centered(ctx, d.days === 1 ? "DAY TO GO" : "DAYS TO GO", x + w / 2, top + 380);
+      fit(ctx, d.until, w - 60, 38, 700); centered(ctx, d.until, x + w / 2, top + 438);
+      ctx.font = font(600, 28); centered(ctx, d.eventDate, x + w / 2, top + 490);
+    } else {
+      const blk = fitBlock(ctx, d.greeting.toUpperCase(), w - 70, h - 120, 92, 900, 3, 1.05);
+      drawBlock(ctx, blk, 900, x + w / 2, top + (h - blk.lines.length * blk.lh) / 2 - 20);
+      ctx.font = font(600, 28); centered(ctx, d.eventDate, x + w / 2, top + h - 50);
+    }
+    // tip side
+    const tx = 630, tw = 1506 - tx;
+    const ic = await loadIcon(d.tipIcon, "#fff", T.main);
+    ctx.fillStyle = T.main; ctx.beginPath(); ctx.arc(tx + 46, top + 52, 46, 0, 7); ctx.fill();
+    if (ic) ctx.drawImage(ic, tx + 16, top + 22, 60, 60);
+    ctx.textAlign = "left";
+    ctx.fillStyle = T.soft; ctx.font = font(800, 28); ctx.fillText(d.tipLabel.toUpperCase(), tx + 112, top + 44);
+    ctx.fillStyle = T.ink;
+    const tb = fitBlock(ctx, d.tipTitle, tw - 112, 130, 54, 900, 2, 1.08);
+    ctx.font = font(900, tb.size);
+    let ly = top + 44 + tb.size * 1.05; for (const l of tb.lines) { ctx.fillText(l, tx + 112, ly); ly += tb.lh; }
+    ctx.strokeStyle = A; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(tx, ly - tb.size * 0.4 + 18); ctx.lineTo(tx + 180, ly - tb.size * 0.4 + 18); ctx.stroke();
+    let y = ly + 30;
+    let size = 36, blocks;
+    for (;;) {
+      blocks = d.tipPoints.map((t) => fitBlock(ctx, t, tw - 50, 400, size, 600, 4, 1.22, false, size));
+      const total = blocks.reduce((a, b) => a + b.lines.length * b.lh + 14, 0);
+      if (total <= limit - 12 - y || size <= 20) break;
+      size -= 2;
+    }
+    blocks.forEach((pb) => {
+      ctx.fillStyle = A; ctx.beginPath(); ctx.arc(tx + 12, y + pb.size * 0.55, 8, 0, 7); ctx.fill();
+      ctx.fillStyle = "#26323d"; ctx.font = font(600, pb.size);
+      let py = y + pb.size * 0.9; for (const l of pb.lines) { ctx.fillText(l, tx + 40, py); py += pb.lh; }
+      y = py - pb.lh + pb.size * 0.35 + 22;
+    });
+  }
+
   /* ---------- main ---------- */
   async function render(canvas, d) {
     canvas.width = W;
@@ -492,6 +560,7 @@
     const layout = d.layout || "announcement";
     if (layout === "notice") await drawNotice(ctx, d, T, limit);
     else if (layout === "schedule") await drawSchedule(ctx, d, T, limit);
+    else if (layout === "countdown") await drawCountdown(ctx, d, T, limit);
     else await drawAnnouncement(ctx, d, T, limit);
     return canvas;
   }
